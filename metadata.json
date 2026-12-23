@@ -1,0 +1,6 @@
+{
+  "name": "Touchline Empire",
+  "description": "Deterministic football match engine sandbox, bare 2D tactical dot viewer, and multi-worker Monte Carlo calibration lab.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -180,7 +180,7 @@ export function PitchCanvas({
         const { homeSquad: hSq, awaySquad: aSq, showAnchors: anchors, showOffsideLines: offside } = propsRef.current;
         // Interpolation factor clamped smoothly between worker frames (~50ms cadence)
         const dt = now - lastFrameTimeRef.current;
-        const alpha = prev && prev.tick !== frame.tick ? Math.min(1, Math.max(0, dt / 55)) : 1;
+        const alpha = prev && prev.tick !== frame.tick ? Math.min(1, Math.max(0, dt / 98)) : 1;
 
         // Optional offside lines
         if (offside) {

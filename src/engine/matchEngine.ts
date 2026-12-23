@@ -49,6 +49,16 @@ import {
   resetMentalImage,
   Vec2Out,
 } from './gameplayAI.ts';
+import {
+  classifyTeamPhase,
+  computeClosingPoint,
+  computeMarkerEvasionOffset,
+  computeThroughBallAim,
+  evaluateOpenFootballPassBonus,
+  getBoxArrivalStage,
+  OFVec2,
+  shouldCounterPress,
+} from './openFootballAI.ts';
 
 /** Internal mutable player state (flat indices 0..10 = home, 11..21 = away). */
 interface SimPlayer {
@@ -177,28 +187,28 @@ export const ENGINE_TUNING = {
   dragLush: 0.56,
   dragWet: 0.42,
   gravity: 9.81,
-  // Base decision interval (seconds) -> smooth carrying & scanning without freezing or frantic pinball
-  decisionMin: 2.2,
-  decisionMax: 3.2,
-  // Player speed scaling (m/s)
-  baseRunSpeed: 4.1,
-  paceSpeedSpan: 2.5,
-  carrySpeedFactor: 0.78,
-  // Stamina drain in percentage points per second
-  baseDrainPerSec: 0.0017,
-  sprintDrainBonus: 0.0052,
-  pressDrainMult: 0.00062,
-  // Tactical foul / card rates -> coordinated team pressing keeps fouls ~20, yellows ~3.2, pens ~0.25
-  baseTackleAttemptProb: 0.13,
-  boxTackleAttemptProb: 0.08,
-  baseFoulChanceOnTackle: 0.095,
+  // Base decision interval (seconds) -> crisp real-life scanning & carrying without frantic pinball
+  decisionMin: 1.8,
+  decisionMax: 2.7,
+  // Real-life football speed scaling (m/s): pace 75 => ~7.5 m/s sprint, ~5.4 m/s jog, ~4.5-6.3 m/s carry
+  baseRunSpeed: 5.2,
+  paceSpeedSpan: 3.0,
+  carrySpeedFactor: 0.84,
+  // Stamina drain in percentage points per second (scaled for real-life speed)
+  baseDrainPerSec: 0.0016,
+  sprintDrainBonus: 0.0044,
+  pressDrainMult: 0.00046,
+  // Tactical foul / card rates balanced for faster closing speed
+  baseTackleAttemptProb: 0.085,
+  boxTackleAttemptProb: 0.055,
+  baseFoulChanceOnTackle: 0.092,
   yellowCardChanceOnFoul: 0.16,
   secondYellowRed: true,
   // Set-piece timers
   restartDelayTicks: 10,
   goalResetTicks: 18,
-  // Shot willingness baseline (target ~24-30 shots/match combined)
-  shootThresholdXG: 0.068,
+  // Shot willingness baseline (target ~22-28 shots/match combined)
+  shootThresholdXG: 0.082,
   maxShotDist: 23.5,
   // Pass / Duel scales
   passScatterBaseRad: 0.038,
@@ -255,6 +265,12 @@ export class MatchSimulation {
   private readonly mentalImage: MentalImageBuffer = createMentalImageBuffer();
   private readonly aiScratch = new GameplayAIScratch();
   private readonly aiVecOut: Vec2Out = { x: 0, y: 0 };
+  private readonly ofVecOut: OFVec2 = { x: 0, y: 0 };
+  private readonly ofAimOut: OFVec2 = { x: 0, y: 0 };
+  private lastTurnoverTick = -999;
+  private lastTurnoverWinnerTeam = -1;
+  private lastTurnoverLoserTeam = -1;
+  private lastTurnoverLoserIdx = -1;
   private commandsQueue: MatchCommand[] = [];
   private commandCursor = 0;
 
@@ -1157,19 +1173,24 @@ export class MatchSimulation {
     const rawRelY = (slot.yFrac - 0.5) * PITCH_WIDTH * widthScale;
     const roleRelY = sideSign !== 0 ? rawRelY + sideSign * p.widthOffset * (weHaveBall ? 1.0 : 0.35) : rawRelY;
     // Out-of-possession compact central squeeze toward ball side (tightens further protecting own box)
-    const boxProtect = !weHaveBall ? clamp((42 - ballNormX) / 30, 0, 1) : 0;
-    const compactFactor = !weHaveBall ? (0.80 - boxProtect * (slot.group === 'DEF' ? 0.38 : 0.26)) : 1.0;
-    const ballPullY = (ballNormY - HALF_WIDTH) * (weHaveBall ? 0.18 : 0.38 + boxProtect * 0.26);
+    const boxProtect = !weHaveBall ? clamp((48 - ballNormX) / 32, 0, 1) : 0;
+    const compactFactor = !weHaveBall ? (0.78 - boxProtect * (slot.group === 'DEF' ? 0.4 : 0.28)) : 1.0;
+    const ballPullY = (ballNormY - HALF_WIDTH) * (weHaveBall ? 0.18 : 0.38 + boxProtect * 0.28);
 
     let targetNormX = clamp(baseAnchorNormX + (slot.group === 'DEF' ? boxProtect * 1.8 : 0), 6, PITCH_LENGTH - 5);
     let targetNormY = clamp(HALF_WIDTH + roleRelY * compactFactor + ballPullY, 3.5, PITCH_WIDTH - 3.5);
 
-    // 2. Attacking runs into box when ball in final third (skip deep-lying F9!)
-    if (weHaveBall && ballNormX > 66 && p.boxRunBias > 0.7) {
-      const boxPush = (ballNormX - 66) * 0.32 * p.boxRunBias * ment.boxCommit;
-      targetNormX = Math.min(PITCH_LENGTH - 9, targetNormX + boxPush);
+    // 2. Staged attacking runs into box (open-football BoxMovement):
+    // Holds block until ball crosses halfway (0.48), arrives at pace in final third (0.65)
+    // or immediately when a cross/pass is travelling into the box.
+    const ballInFlightIntoBox =
+      weHaveBall && this.ball.ownerIdx < 0 && (this.ball.isCross || this.ball.isThroughBall) && ballNormX > 62;
+    const boxStage = weHaveBall ? getBoxArrivalStage(ballNormX, ballInFlightIntoBox) : 0;
+    if (weHaveBall && boxStage > 0 && p.boxRunBias > 0.7) {
+      const boxTargetX = Math.min(PITCH_LENGTH - 8.5, targetNormX + 13.5 * boxStage * p.boxRunBias * ment.boxCommit);
+      targetNormX = targetNormX + (boxTargetX - targetNormX) * boxStage;
       if (Math.abs(targetNormY - HALF_WIDTH) > 10 && p.widthOffset <= 0) {
-        targetNormY += (HALF_WIDTH - targetNormY) * 0.32;
+        targetNormY += (HALF_WIDTH - targetNormY) * 0.34 * boxStage;
       }
     }
 
@@ -1189,10 +1210,7 @@ export class MatchSimulation {
     let finalY = anchorWorldY;
     let sprint = false;
 
-    // 3. Coordinated team pressing (only out of possession)
-    // - Primary presser closes directly on the ball/carrier.
-    // - Secondary presser doubles/cuts off the carrier's goal-side carry lane.
-    // - Rest of the block compresses toward the ball side and steps between nearby passing options and the ball.
+    // 3. Coordinated team pressing + open-football CounterPress & ClosingPoint
     const pressers = t === 0 ? this.pressedByTeam0 : this.pressedByTeam1;
     const isPrimaryPresser = !weHaveBall && pressers[0] === p.index;
     const isSecondaryPresser = !weHaveBall && pressers[1] === p.index;
@@ -1200,24 +1218,91 @@ export class MatchSimulation {
     const effPress = clamp(tactic.pressing + ment.press, 8, 100);
     const pressFrac = effPress / 100;
     const triggerRadius = (10 + pressFrac * 28) * p.pressMult;
+    const oppIdxForPress: 0 | 1 = t === 0 ? 1 : 0;
+    const owner = this.ball.ownerIdx >= 0 ? this.players[this.ball.ownerIdx] : null;
+    const counterPressNow =
+      !weHaveBall &&
+      owner !== null &&
+      owner.teamIdx === oppIdxForPress &&
+      shouldCounterPress(
+        p,
+        owner.x,
+        owner.y,
+        this.tick,
+        this.lastTurnoverTick,
+        this.lastTurnoverLoserTeam,
+        this.lastTurnoverLoserIdx,
+        pressFrac
+      );
 
-    if (isPrimaryPresser) {
+    if (counterPressNow && owner) {
+      // Immediate counter-press surge: cut off carrier's goal-side angle as a unit
+      computeClosingPoint(
+        owner.x,
+        owner.y,
+        owner.vx,
+        owner.vy,
+        this.fromNormX(t, 0),
+        this.players,
+        oppIdxForPress * 11,
+        owner.index,
+        0.75,
+        this.ofVecOut
+      );
+      finalX = this.ofVecOut.x;
+      finalY = this.ofVecOut.y;
+      sprint = Math.hypot(owner.x - p.x, owner.y - p.y) > 2.2;
+    } else if (isPrimaryPresser) {
       const distToBall = Math.hypot(this.ball.x - p.x, this.ball.y - p.y);
       if (distToBall < triggerRadius || (ballNormX < 38 && distToBall < 22)) {
-        finalX = this.ball.x;
-        finalY = this.ball.y;
-        sprint = distToBall > 3.0 && effPress > 38;
+        if (owner && owner.teamIdx === oppIdxForPress) {
+          computeClosingPoint(
+            owner.x,
+            owner.y,
+            owner.vx,
+            owner.vy,
+            this.fromNormX(t, 0),
+            this.players,
+            oppIdxForPress * 11,
+            owner.index,
+            0.9,
+            this.ofVecOut
+          );
+          finalX = this.ofVecOut.x;
+          finalY = this.ofVecOut.y;
+        } else {
+          finalX = this.ball.x;
+          finalY = this.ball.y;
+        }
+        sprint = distToBall > 2.8 && effPress > 36;
       }
     } else if (isSecondaryPresser) {
       const distToBall = Math.hypot(this.ball.x - p.x, this.ball.y - p.y);
       if (distToBall < triggerRadius * 0.92 || (ballNormX < 34 && distToBall < 18)) {
-        // Angle slightly goal-side of the ball to double-team and shut down the forward lane
-        const ownGoalX = this.fromNormX(t, 0);
-        const toGoalX = ownGoalX - this.ball.x;
-        const toGoalY = HALF_WIDTH - this.ball.y;
-        const gLen = Math.hypot(toGoalX, toGoalY) || 1;
-        finalX = clamp(this.ball.x + (toGoalX / gLen) * 2.2, 2, PITCH_LENGTH - 2);
-        finalY = clamp(this.ball.y + (toGoalY / gLen) * 2.2, 2, PITCH_WIDTH - 2);
+        // Stand slightly deeper on the goal-side + box-mate shield bearing to double-team cleanly
+        if (owner && owner.teamIdx === oppIdxForPress) {
+          computeClosingPoint(
+            owner.x,
+            owner.y,
+            owner.vx,
+            owner.vy,
+            this.fromNormX(t, 0),
+            this.players,
+            oppIdxForPress * 11,
+            owner.index,
+            2.6,
+            this.ofVecOut
+          );
+          finalX = this.ofVecOut.x;
+          finalY = this.ofVecOut.y;
+        } else {
+          const ownGoalX = this.fromNormX(t, 0);
+          const toGoalX = ownGoalX - this.ball.x;
+          const toGoalY = HALF_WIDTH - this.ball.y;
+          const gLen = Math.hypot(toGoalX, toGoalY) || 1;
+          finalX = clamp(this.ball.x + (toGoalX / gLen) * 2.2, 2, PITCH_LENGTH - 2);
+          finalY = clamp(this.ball.y + (toGoalY / gLen) * 2.2, 2, PITCH_WIDTH - 2);
+        }
         sprint = distToBall > 4.0 && effPress > 46;
       }
     } else if (!weHaveBall && effPress > 28) {
@@ -1301,6 +1386,21 @@ export class MatchSimulation {
       const otbScale = 0.72 + (p.attrs.offTheBall / 100) * 0.45;
       finalX += this.aiVecOut.x * otbScale;
       finalY += this.aiVecOut.y * otbScale;
+
+      // 4c. open-football MarkerEvasion: attackers check, show blind-side, and spin off markers
+      if ((slot.group === 'FWD' || (slot.group === 'MID' && ballNormX > 52)) && this.ball.passTargetIdx !== p.index) {
+        computeMarkerEvasionOffset(
+          p,
+          this.players,
+          oppIdx * 11,
+          this.ball.x,
+          this.ball.y,
+          this.tick * SIM_DT,
+          this.ofVecOut
+        );
+        finalX += this.ofVecOut.x;
+        finalY += this.ofVecOut.y;
+      }
     }
 
     // 5. Light teammate separation so dots never stack
@@ -1338,7 +1438,7 @@ export class MatchSimulation {
     const fatigueSpeed = stamFrac >= 0.6 ? 1.0 : 0.72 + (stamFrac / 0.6) * 0.28;
     const maxSpeed = (ENGINE_TUNING.baseRunSpeed + (p.attrs.pace / 100) * ENGINE_TUNING.paceSpeedSpan) * fatigueSpeed;
     const isCarrying = p.index === this.ball.ownerIdx;
-    const speedLimit = (sprint ? maxSpeed : maxSpeed * 0.76) * (isCarrying ? ENGINE_TUNING.carrySpeedFactor : 1);
+    const speedLimit = (sprint ? maxSpeed : maxSpeed * 0.72) * (isCarrying ? ENGINE_TUNING.carrySpeedFactor : 1);
 
     if (dist < 0.25) {
       p.vx *= 0.5;
@@ -1353,9 +1453,9 @@ export class MatchSimulation {
       return;
     }
 
-    const desiredVx = (dx / dist) * Math.min(speedLimit, dist * 3.5);
-    const desiredVy = (dy / dist) * Math.min(speedLimit, dist * 3.5);
-    const accel = (3.4 + (p.attrs.acceleration / 100) * 3.4) * fatigueSpeed * SIM_DT;
+    const desiredVx = (dx / dist) * Math.min(speedLimit, dist * 4.2);
+    const desiredVy = (dy / dist) * Math.min(speedLimit, dist * 4.2);
+    const accel = (5.2 + (p.attrs.acceleration / 100) * 4.6) * fatigueSpeed * SIM_DT;
 
     const dvx = desiredVx - p.vx;
     const dvy = desiredVy - p.vy;
@@ -1380,7 +1480,7 @@ export class MatchSimulation {
       const targetFacing = Math.atan2(p.vy, p.vx);
       let dAng = ((targetFacing - p.facing + Math.PI) % (Math.PI * 2)) - Math.PI;
       if (dAng < -Math.PI) dAng += Math.PI * 2;
-      const maxTurn = (sprint ? 7.2 : 5.8) * SIM_DT;
+      const maxTurn = (sprint ? 9.2 : 7.6) * SIM_DT;
       p.facing += clamp(dAng, -maxTurn, maxTurn);
       if (p.actionTimer <= 0 && !p.isGK) {
         p.action = sprint ? 'sprint' : 'run';
@@ -1473,19 +1573,20 @@ export class MatchSimulation {
     const carryX = clamp(p.x + vxDir * carryLen, 1.5, PITCH_LENGTH - 1.5);
     const carryY = clamp(p.y + vyDir * carryLen, 1.5, PITCH_WIDTH - 1.5);
     p.action = 'carry';
-    this.movePlayerToward(p, carryX, carryY, false);
+    const openSpaceSprint = pressure < 0.22 && nx < 80;
+    this.movePlayerToward(p, carryX, carryY, openSpaceSprint);
 
     p.decisionTimer -= SIM_DT;
     if (p.decisionTimer > 0) return;
 
     // Reset decision timer modulated by Decisions & Composure
     const ment = MENTALITY_MODIFIERS[this.tactics[t].mentality];
-    const tempoScale = 1.22 - clamp(this.tactics[t].tempo + ment.tempoShift, 0, 100) * 0.0048;
+    const tempoScale = 1.18 - clamp(this.tactics[t].tempo + ment.tempoShift, 0, 100) * 0.0046;
     const mindScale = 1.12 - (p.attrs.decisions + p.attrs.composure) * 0.002;
     p.decisionTimer = clamp(
       this.rng.range(ENGINE_TUNING.decisionMin, ENGINE_TUNING.decisionMax) * tempoScale * mindScale,
-      1.05,
-      3.5
+      0.85,
+      3.0
     );
 
     this.chooseAndExecuteBallAction(p, nx, ny);
@@ -1751,13 +1852,34 @@ export class MatchSimulation {
       const laneOpen = gpfOdds * 0.72 + baseOpen * 0.28;
       const receiverSpace = this.computeMinOpponentDist(m.x, m.y, oppIdx);
       const passerPressure = this.computePressure(passer);
-      const backPenalty = gain < -2 && passerPressure < 0.52 ? -0.35 : 0;
-      const progBonus = clamp(gain * 0.036 + backPenalty, -0.68, 0.78);
+      const teamPhase = classifyTeamPhase(
+        true,
+        pNormX,
+        this.tick,
+        this.lastTurnoverTick,
+        this.lastTurnoverWinnerTeam,
+        t
+      );
+      const passerGroup = FORMATIONS[this.tactics[t].formation][passer.slotIndex].group;
+      const mNormY = this.toNormY(t, m.y);
+      const pNormY = this.toNormY(t, passer.y);
+      const ofBonus = evaluateOpenFootballPassBonus(
+        passerGroup,
+        pNormX,
+        pNormY,
+        mNormX,
+        mNormY,
+        passer.attrs.composure,
+        passer.attrs.vision,
+        passerPressure,
+        receiverSpace,
+        dist,
+        teamPhase
+      );
       const flankSwitch = isLong ? Math.abs(m.y - passer.y) * 0.03 : 0;
 
       // 1-ply lookahead: evaluate what the receiver can do next (vision scales reading quality)
       const lookaheadWeight = 0.45 + (passer.attrs.vision / 100) * 0.65;
-      const mNormY = this.toNormY(t, m.y);
       const recvRunway = this.computeForwardCorridorSpace(m);
       const runwayBonus = clamp((recvRunway - 4) / 20, 0, 0.52) * lookaheadWeight;
 
@@ -1782,16 +1904,25 @@ export class MatchSimulation {
       let score =
         laneOpen * 1.48 +
         clamp(receiverSpace / 9, 0, 0.95) +
-        progBonus +
+        ofBonus +
         flankSwitch +
         runwayBonus +
         threatBonus +
         dangerPenalty +
         giveAndGoBonus;
       if (isThrough) {
-        // Bonus if target is near/breaking defensive line
+        // Corridor-checked open-football through-ball bonus
         const nearLine = 1 - clamp(Math.abs(mNormX - oppLineNorm) / 14, 0, 1);
-        score += nearLine * 0.85 + gain * 0.02;
+        const cleanCorridor = computeThroughBallAim(
+          passer,
+          m,
+          this.players,
+          oppIdx * 11,
+          this.teamAttacksRight(t),
+          this.ofAimOut
+        );
+        if (!cleanCorridor) continue;
+        score += 0.32 + nearLine * 0.8 + gain * 0.02;
       }
       if (isLong) {
         score *= 0.85 + m.aerialTargetBonus * 0.15;
@@ -1836,9 +1967,22 @@ export class MatchSimulation {
     const pressure = this.computePressure(passer);
     const stamFrac = passer.stamina / 100;
 
-    // Lead target forward slightly for through balls
-    const leadX = isThrough ? this.fromNormX(t, this.toNormX(t, target.x) + this.rng.range(4, 9)) : target.x + target.vx * 0.3;
-    const leadY = target.y + target.vy * 0.25;
+    // Lead target forward using open-football corridor-checked through-ball aim when playing in behind
+    let leadX: number;
+    let leadY: number;
+    if (
+      isThrough &&
+      computeThroughBallAim(passer, target, this.players, (t === 0 ? 1 : 0) * 11, this.teamAttacksRight(t), this.ofAimOut)
+    ) {
+      leadX = this.ofAimOut.x;
+      leadY = this.ofAimOut.y;
+    } else if (isThrough) {
+      leadX = this.fromNormX(t, this.toNormX(t, target.x) + this.rng.range(4, 9));
+      leadY = target.y + target.vy * 0.25;
+    } else {
+      leadX = target.x + target.vx * 0.3;
+      leadY = target.y + target.vy * 0.25;
+    }
     const dist = Math.hypot(leadX - passer.x, leadY - passer.y);
 
     // Angular scatter increases with pressure, fatigue, and distance, drops with Passing & Technique
@@ -1852,10 +1996,10 @@ export class MatchSimulation {
 
     const angle = Math.atan2(leadY - passer.y, leadX - passer.x) + this.rng.gaussian() * scatter;
     const speed = isLong
-      ? clamp(16.0 + dist * 0.25, 16.5, 24.5)
+      ? clamp(17.5 + dist * 0.28, 18.0, 26.5)
       : isThrough
-        ? clamp(13.8 + dist * 0.30, 14.2, 22.0)
-        : clamp(11.6 + dist * 0.38, 12.2, 19.5);
+        ? clamp(15.0 + dist * 0.34, 16.0, 24.0)
+        : clamp(13.2 + dist * 0.42, 14.0, 22.5);
     const vz = isLong ? clamp(dist * 0.11, 2.2, 5.4) : isThrough ? 0.35 : 0.08;
 
     this.stats[t].passesAttempted += 1;
@@ -2250,6 +2394,10 @@ export class MatchSimulation {
       const loserNormX = this.toNormX(loserIdx, receiver.x);
       if (loserNormX < HALF_LENGTH) this.stats[loserIdx].turnoversInOwnHalf += 1;
       if (this.toNormX(t, receiver.x) > 65) this.stats[t].turnoversInFinalThird += 1;
+      this.lastTurnoverTick = this.tick;
+      this.lastTurnoverWinnerTeam = t;
+      this.lastTurnoverLoserTeam = loserIdx;
+      this.lastTurnoverLoserIdx = b.lastTouchPlayer;
     }
 
     // Claim possession
@@ -2356,6 +2504,10 @@ export class MatchSimulation {
         // Turnover tracking
         if (this.toNormX(t, carrier.x) < HALF_LENGTH) this.stats[t].turnoversInOwnHalf += 1;
         if (this.toNormX(oppIdx, d.x) > 65) this.stats[oppIdx].turnoversInFinalThird += 1;
+        this.lastTurnoverTick = this.tick;
+        this.lastTurnoverWinnerTeam = oppIdx;
+        this.lastTurnoverLoserTeam = t;
+        this.lastTurnoverLoserIdx = carrier.index;
 
         this.ball.ownerIdx = d.index;
         this.ball.prevPasserIdx = -1;

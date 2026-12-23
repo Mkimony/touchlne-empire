@@ -115,9 +115,11 @@ export default function App() {
     let lastHudUpdate = 0;
     worker.onmessage = (event: MessageEvent<LiveOutMessage>) => {
       const msg = event.data;
-      prevFrameRef.current = frameRef.current;
+      if (!frameRef.current || msg.frame.tick !== frameRef.current.tick) {
+        prevFrameRef.current = frameRef.current;
+        lastFrameTimeRef.current = performance.now();
+      }
       frameRef.current = msg.frame;
-      lastFrameTimeRef.current = performance.now();
 
       if (msg.type === 'FINISHED') {
         setIsRunning(false);

@@ -356,7 +356,7 @@ export function Pitch3DCanvas({
         const prev = prevFrameRef.current;
         const alpha =
           prev && prev.tick !== frame.tick
-            ? Math.min(1, Math.max(0, (now - lastFrameTimeRef.current) / 55))
+            ? Math.min(1, Math.max(0, (now - lastFrameTimeRef.current) / 98))
             : 1;
 
         // Offside turf lines
@@ -391,9 +391,11 @@ export function Pitch3DCanvas({
 
           rig.root.position.set(wx, 0, wz);
 
-          // Speed estimate for animation timeScale & Run/Idle blending
+          // Speed & local velocity components for directional Mixamo locomotion
           const lastP = prevPlayerPos.get(p.id);
-          const speedMps = lastP ? Math.hypot(wx - lastP.x, wz - lastP.z) / dt : 0;
+          const vx = lastP && dt > 0.0001 ? (wx - lastP.x) / dt : 0;
+          const vz = lastP && dt > 0.0001 ? (wz - lastP.z) / dt : 0;
+          const speedMps = Math.hypot(vx, vz);
           prevPlayerPos.set(p.id, { x: wx, z: wz });
 
           // Three.js Y-up rotation: engine facing=0 is +X, +facing goes toward +Z => rotY = -facing
@@ -407,7 +409,14 @@ export function Pitch3DCanvas({
           rig.yellowPip.visible = p.yellowCard;
           if (p.yellowCard) rig.yellowPip.lookAt(camera.position);
 
-          rig.updateAnimation(dt, speedMps, p.action, frame.ball.vy >= 0);
+          const fx = Math.cos(p.facing);
+          const fz = Math.sin(p.facing);
+          const lx = Math.sin(p.facing);
+          const lz = -Math.cos(p.facing);
+          const localFwd = vx * fx + vz * fz;
+          const localLeft = vx * lx + vz * lz;
+          const ballDotLeft = frame.ball.vx * lx + frame.ball.vy * lz;
+          rig.updateAnimation(dt, speedMps, p.action, ballDotLeft < 0, localFwd, localLeft);
 
           if (anchors && lineIdx < 22) {
             const b = lineIdx * 6;

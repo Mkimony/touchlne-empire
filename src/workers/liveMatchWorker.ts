@@ -20,7 +20,7 @@ let speed = 1; // 1x = 10 ticks/sec (real-time), 2x = 20, 4x = 40, etc.
 let timerId: ReturnType<typeof setInterval> | null = null;
 let accumulator = 0;
 let lastTickWall = 0;
-const INTERVAL_MS = 50; // post frame updates at ~20Hz max; viewer interpolates smoothly at 60 FPS
+const INTERVAL_MS = 25; // tight poll so 10Hz ticks arrive promptly; only emit when tick advances
 
 function stopLoop(): void {
   if (timerId !== null) {
@@ -80,7 +80,9 @@ function startLoop(): void {
         return;
       }
     }
-    sendFrame();
+    if (steps > 0) {
+      sendFrame();
+    }
   }, INTERVAL_MS);
 }
 

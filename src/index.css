@@ -1,21 +1,48 @@
 @import "tailwindcss";
 
 @theme {
-  --color-canvas: #0B111B;
-  --color-surface: #131C2B;
-  --color-surface-elevated: #1A2538;
-  --color-hairline: #243247;
-  --color-emerald-accent: #10B981;
+  --color-canvas: #0E1A16;
+  --color-surface: #162922;
+  --color-surface-elevated: #1F382E;
+  --color-hairline: #2A4A3D;
+  --color-emerald-accent: #22C55E;
+  --color-gold-accent: #F5B942;
   --font-display: "Barlow Condensed", system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
+  html {
+    font-size: 13px;
+  }
+  html[data-ui-scale="compact"] {
+    font-size: 13px;
+  }
+  html[data-ui-scale="medium"] {
+    font-size: 14.5px;
+  }
+  html[data-ui-scale="standard"] {
+    font-size: 16px;
+  }
+
   html, body {
-    background-color: #0B111B;
-    color: #E2E8F0;
+    background-color: #0E1A16;
+    background-image:
+      radial-gradient(ellipse 90% 48% at 50% -10%, rgba(34, 197, 94, 0.14), transparent 68%),
+      radial-gradient(ellipse 65% 40% at 100% 100%, rgba(245, 185, 66, 0.06), transparent 65%),
+      linear-gradient(180deg, #0E1A16 0%, #0C1713 100%);
+    background-attachment: fixed;
+    color: #ECF4F0;
     font-family: var(--font-sans);
+  }
+
+  button:not(:disabled) {
+    transition-property: color, background-color, border-color, transform, box-shadow, opacity;
+    transition-duration: 140ms;
+  }
+  button:active:not(:disabled) {
+    transform: scale(0.98);
   }
 
   .tabular-nums {
@@ -23,7 +50,7 @@
   }
 
   input[type="range"] {
-    accent-color: #10B981;
+    accent-color: #22C55E;
   }
 
   ::-webkit-scrollbar {
@@ -31,13 +58,13 @@
     height: 8px;
   }
   ::-webkit-scrollbar-track {
-    background: #0B111B;
+    background: #0E1A16;
   }
   ::-webkit-scrollbar-thumb {
-    background: #243247;
-    border-radius: 4px;
+    background: #2A4A3D;
+    border-radius: 999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #334563;
+    background: #3F6A58;
   }
 }

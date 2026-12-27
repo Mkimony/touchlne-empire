@@ -71,9 +71,9 @@ export function createMirroredSquad(side: 'home' | 'away', ratingOffset = 0): Sq
     id: `mirror-${side}-${ratingOffset}`,
     name: ratingOffset === 0 ? `Baseline XI ${tag}` : ratingOffset > 0 ? `Elite XI (+${ratingOffset})` : `Lower XI (${ratingOffset})`,
     shortName: ratingOffset === 0 ? `BS${tag}` : ratingOffset > 0 ? `EL${tag}` : `LW${tag}`,
-    primaryColor: side === 'home' ? '#10B981' : '#38BDF8',
-    secondaryColor: side === 'home' ? '#064E3B' : '#0C4A6E',
-    gkColor: side === 'home' ? '#F59E0B' : '#F472B6',
+    primaryColor: side === 'home' ? '#DC2626' : '#2563EB',
+    secondaryColor: side === 'home' ? '#7F1D1D' : '#1E3A8A',
+    gkColor: side === 'home' ? '#F59E0B' : '#22C55E',
     players: [
       makePlayer(1, `Keeper ${tag}`, 'GK', 'GK'),
       makePlayer(2, `LB ${tag}`, 'DEF', 'FB'),
@@ -98,8 +98,8 @@ export function createNorthstarSquad(): Squad {
     id: 'northstar-city',
     name: 'Northstar City',
     shortName: 'NSC',
-    primaryColor: '#10B981',
-    secondaryColor: '#064E3B',
+    primaryColor: '#DC2626',
+    secondaryColor: '#7F1D1D',
     gkColor: '#F59E0B',
     players: [
       {
@@ -158,9 +158,9 @@ export function createIronbridgeSquad(): Squad {
     id: 'ironbridge-utd',
     name: 'Ironbridge United',
     shortName: 'IRU',
-    primaryColor: '#38BDF8',
-    secondaryColor: '#0C4A6E',
-    gkColor: '#F472B6',
+    primaryColor: '#2563EB',
+    secondaryColor: '#1E3A8A',
+    gkColor: '#22C55E',
     players: [
       {
         id: 'iru-1', number: 1, name: 'P. Kovacs', positionGroup: 'GK', defaultRole: 'GK',

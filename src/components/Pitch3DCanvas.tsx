@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { ChevronDown, ChevronUp, Sun, Moon, CloudRain } from 'lucide-react';
+import { ChevronDown, ChevronUp, Sun, Moon, CloudRain, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   HALF_LENGTH,
   HALF_WIDTH,
@@ -95,18 +95,21 @@ export function Pitch3DCanvas({
 }: Pitch3DCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [cameraMode, setCameraMode] = useState<CameraMode>('broadcast');
+  const [camZoom, setCamZoom] = useState<number>(1.0);
   const [weather, setWeather] = useState<WeatherCondition3D>(
     pitchCondition === 'wet' ? 'rain' : 'day'
   );
   const [dockOpen, setDockOpen] = useState<boolean>(true);
 
   const worldRef = useRef<StadiumWorld3D | null>(null);
+  const orbitZoomFnRef = useRef<((nextZoom: number) => void) | null>(null);
   const stateRef = useRef({
     homeSquad,
     awaySquad,
     showAnchors,
     showOffsideLines,
     cameraMode,
+    camZoom,
     weather,
   });
   stateRef.current = {
@@ -115,7 +118,17 @@ export function Pitch3DCanvas({
     showAnchors,
     showOffsideLines,
     cameraMode,
+    camZoom,
     weather,
+  };
+
+  const applyZoom = (val: number) => {
+    const clamped = Math.round(THREE.MathUtils.clamp(val, 0.55, 2.4) * 20) / 20;
+    setCamZoom(clamped);
+    stateRef.current.camZoom = clamped;
+    if (stateRef.current.cameraMode === 'orbit') {
+      orbitZoomFnRef.current?.(clamped);
+    }
   };
 
   // Sync weather automatically when user changes pitch condition to Wet
@@ -174,6 +187,27 @@ export function Pitch3DCanvas({
     controls.maxDistance = 155;
     controls.target.set(0, 0, 0);
     controls.enabled = stateRef.current.cameraMode === 'orbit';
+
+    // Direct zoom scaling when user adjusts zoom slider/buttons inside orbit mode
+    const baseOrbitDist = 66;
+    orbitZoomFnRef.current = (nextZoom: number) => {
+      const dir = camera.position.clone().sub(controls.target);
+      if (dir.lengthSq() < 0.01) dir.set(0, 34, 62);
+      dir.normalize();
+      const targetDist = THREE.MathUtils.clamp(baseOrbitDist / nextZoom, controls.minDistance, controls.maxDistance);
+      camera.position.copy(controls.target).addScaledVector(dir, targetDist);
+    };
+
+    // Mouse-wheel zoom works anytime in broadcast / tactical / follow modes (orbit uses OrbitControls natively)
+    const onWheel = (e: WheelEvent) => {
+      if (stateRef.current.cameraMode === 'orbit') return;
+      e.preventDefault();
+      const delta = e.deltaY > 0 ? -0.1 : 0.1;
+      const next = Math.round(THREE.MathUtils.clamp(stateRef.current.camZoom + delta, 0.55, 2.4) * 20) / 20;
+      stateRef.current.camZoom = next;
+      setCamZoom(next);
+    };
+    mount.addEventListener('wheel', onWheel, { passive: false });
 
     const world = buildStadiumWorld(scene, renderer, isSoftwareGl);
     world.setCondition(stateRef.current.weather);
@@ -416,7 +450,7 @@ export function Pitch3DCanvas({
           const localFwd = vx * fx + vz * fz;
           const localLeft = vx * lx + vz * lz;
           const ballDotLeft = frame.ball.vx * lx + frame.ball.vy * lz;
-          rig.updateAnimation(dt, speedMps, p.action, ballDotLeft < 0, localFwd, localLeft);
+          rig.updateAnimation(dt, speedMps, p.action, ballDotLeft < 0, localFwd, localLeft, hasBall);
 
           if (anchors && lineIdx < 22) {
             const b = lineIdx * 6;
@@ -493,6 +527,11 @@ export function Pitch3DCanvas({
           _lookTarget.set(ballWX, 1.2, ballWZ);
         }
 
+        const zoom = THREE.MathUtils.clamp(stateRef.current.camZoom, 0.55, 2.4);
+        const invZoom = 1 / zoom;
+        _camDesired.sub(_lookTarget).multiplyScalar(invZoom).add(_lookTarget);
+        if (_camDesired.y < 3.2) _camDesired.y = 3.2;
+
         const lambda = camMode === 'tactical' ? 2.8 : 4.2;
         camera.position.x = THREE.MathUtils.damp(camera.position.x, _camDesired.x, lambda, dt);
         camera.position.y = THREE.MathUtils.damp(camera.position.y, _camDesired.y, lambda, dt);
@@ -519,6 +558,8 @@ export function Pitch3DCanvas({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       ro.disconnect();
+      mount.removeEventListener('wheel', onWheel);
+      orbitZoomFnRef.current = null;
       controls.dispose();
       for (const rig of rigs.values()) {
         scene.remove(rig.root);
@@ -548,27 +589,64 @@ export function Pitch3DCanvas({
   }, [frameRef, prevFrameRef, lastFrameTimeRef]);
 
   return (
-    <div className="relative w-full h-full min-h-[380px] max-h-[620px] aspect-[105/68] bg-[#0B111B] rounded-lg overflow-hidden border border-[#243247]">
+    <div className="relative w-full h-full min-h-[240px] bg-[#0E1A16] rounded-lg overflow-hidden border border-[#2A4A3D]">
       {/* Isolated WebGL mount container */}
       <div ref={mountRef} className="w-full h-full" />
 
       {/* Minimal top-left static engine label */}
-      <div className="pointer-events-none absolute top-3 left-3 px-2.5 py-1 rounded bg-[#0B111B]/88 border border-[#243247] text-[11px] font-mono text-[#CBD5E1]">
+      <div className="pointer-events-none absolute top-3 left-3 px-2.5 py-1 rounded bg-[#0E1A16]/88 border border-[#2A4A3D] text-[11px] font-mono text-[#D8E6DF]">
         3D Stadium · {cameraMode.toUpperCase()}
+      </div>
+
+      {/* Always-accessible top-right live camera zoom bar */}
+      <div className="absolute top-3 right-3 flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#0E1A16]/90 border border-[#2A4A3D] text-[11px] font-mono text-[#D8E6DF]">
+        <button
+          onClick={() => applyZoom(camZoom - 0.2)}
+          title="Zoom out"
+          aria-label="Zoom out"
+          className="p-0.5 rounded hover:bg-[#1F382E] text-[#D8E6DF] hover:text-white transition-colors"
+        >
+          <ZoomOut className="w-3.5 h-3.5" />
+        </button>
+        <input
+          type="range"
+          min={0.55}
+          max={2.4}
+          step={0.05}
+          value={camZoom}
+          onChange={(e) => applyZoom(parseFloat(e.target.value))}
+          aria-label="Camera zoom"
+          className="w-20 h-1.5 accent-[#22C55E] cursor-pointer"
+        />
+        <button
+          onClick={() => applyZoom(camZoom + 0.2)}
+          title="Zoom in"
+          aria-label="Zoom in"
+          className="p-0.5 rounded hover:bg-[#1F382E] text-[#D8E6DF] hover:text-white transition-colors"
+        >
+          <ZoomIn className="w-3.5 h-3.5" />
+        </button>
+        <button
+          onClick={() => applyZoom(1.0)}
+          title="Reset zoom to 1.0x"
+          className="px-1.5 py-0.5 rounded hover:bg-[#1F382E] text-[#22C55E] min-w-[38px] text-center"
+        >
+          {camZoom.toFixed(1)}x
+        </button>
       </div>
 
       {/* Collapsible bottom-center camera & weather dock (no backdrop-filter over WebGL) */}
       <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex flex-col items-center">
         <button
           onClick={() => setDockOpen((v) => !v)}
-          className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-mono uppercase bg-[#0B111B]/90 border border-b-0 border-[#243247] rounded-t-md text-[#94A3B8] hover:text-white transition-colors"
+          className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-mono uppercase bg-[#0E1A16]/90 border border-b-0 border-[#2A4A3D] rounded-t-md text-[#A3B8AE] hover:text-white transition-colors"
         >
           {dockOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
           {dockOpen ? 'Hide 3D Controls' : '3D Controls'}
         </button>
 
         {dockOpen && (
-          <div className="flex flex-wrap items-center justify-center gap-3 px-3 py-1.5 bg-[#0B111B]/92 border border-[#243247] rounded-lg text-[11px] whitespace-nowrap">
+          <div className="flex flex-wrap items-center justify-center gap-3 px-3 py-1.5 bg-[#0E1A16]/92 border border-[#2A4A3D] rounded-lg text-[11px] whitespace-nowrap">
             <div className="flex items-center gap-1">
               {(['broadcast', 'tactical', 'follow', 'orbit'] as CameraMode[]).map((m) => (
                 <button
@@ -576,8 +654,8 @@ export function Pitch3DCanvas({
                   onClick={() => setCameraMode(m)}
                   className={`px-2 py-1 rounded font-medium capitalize transition-colors ${
                     cameraMode === m
-                      ? 'bg-[#10B981] text-[#061210]'
-                      : 'text-[#CBD5E1] hover:text-white hover:bg-[#1A2538]'
+                      ? 'bg-[#22C55E] text-[#052010]'
+                      : 'text-[#D8E6DF] hover:text-white hover:bg-[#1F382E]'
                   }`}
                 >
                   {m}
@@ -585,7 +663,7 @@ export function Pitch3DCanvas({
               ))}
             </div>
 
-            <span className="h-4 w-px bg-[#243247]" />
+            <span className="h-4 w-px bg-[#2A4A3D]" />
 
             <div className="flex items-center gap-1">
               {(
@@ -603,8 +681,8 @@ export function Pitch3DCanvas({
                     title={w.label}
                     className={`inline-flex items-center gap-1 px-2 py-1 rounded transition-colors ${
                       weather === w.id
-                        ? 'bg-[#1A2538] text-[#10B981] border border-[#10B981]/40'
-                        : 'text-[#94A3B8] hover:text-white border border-transparent'
+                        ? 'bg-[#1F382E] text-[#22C55E] border border-[#22C55E]/40'
+                        : 'text-[#A3B8AE] hover:text-white border border-transparent'
                     }`}
                   >
                     <Icon className="w-3 h-3" />

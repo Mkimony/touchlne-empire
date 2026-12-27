@@ -267,7 +267,7 @@ export function PitchCanvas({
           ctx.stroke();
 
           // Jersey number
-          ctx.fillStyle = isGK ? '#0B111B' : '#061210';
+          ctx.fillStyle = isGK ? '#0E1A16' : '#052010';
           ctx.font = `700 ${Math.max(8, Math.round(dotR * 0.95))}px "JetBrains Mono", monospace`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
@@ -315,7 +315,7 @@ export function PitchCanvas({
   }, [frameRef, prevFrameRef, lastFrameTimeRef]);
 
   return (
-    <div className="relative w-full h-full min-h-[340px] max-h-[620px] aspect-[105/68] bg-[#0D221A] rounded-lg overflow-hidden border border-[#243247]">
+    <div className="relative w-full h-full min-h-[240px] bg-[#0D221A] rounded-lg overflow-hidden border border-[#2A4A3D]">
       <canvas ref={canvasRef} className="block w-full h-full" />
     </div>
   );

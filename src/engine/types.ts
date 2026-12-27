@@ -22,7 +22,23 @@ export type TeamSide = 'home' | 'away';
 
 export type PositionGroup = 'GK' | 'DEF' | 'MID' | 'FWD';
 
-export type FormationId = '4-3-3' | '4-2-3-1' | '4-4-2' | '3-5-2' | '5-3-2';
+export type FormationId =
+  | '4-3-3'
+  | '4-2-3-1'
+  | '4-4-2'
+  | '4-4-2-diamond'
+  | '4-1-4-1'
+  | '3-5-2'
+  | '3-4-2-1'
+  | '3-4-3'
+  | '5-3-2'
+  | '4-2-4';
+
+export type InPossessionShape = 'default' | 'rest_defense_3' | 'inverted_fb' | 'high_wingers';
+export type PressingTrap = 'balanced' | 'wide' | 'central';
+export type AttackFocus = 'balanced' | 'left' | 'right' | 'middle';
+export type BuildUpStyle = 'short_gk' | 'mixed' | 'long_direct';
+export type LineBehavior = 'offside_trap' | 'balanced' | 'drop_deep';
 
 export type RoleId =
   | 'GK'
@@ -76,6 +92,8 @@ export type PlayerAction =
   | 'cross'
   | 'shoot'
   | 'tackle'
+  | 'slide_tackle'
+  | 'trip'
   | 'intercept'
   | 'clear'
   | 'gk_hold'
@@ -145,6 +163,9 @@ export interface SlotAssignment {
   playerId: string;
   role: RoleId;
   duty: Duty;
+  xFrac?: number; // 0 (own goal) .. 1 (opponent goal) custom pitch-zone placement
+  yFrac?: number; // 0 (left touchline) .. 1 (right touchline) custom pitch-zone placement
+  positionLabel?: string; // FM/PES zone label derived from (xFrac, yFrac)
 }
 
 export interface TeamTactic {
@@ -161,6 +182,12 @@ export interface TeamTactic {
   /** 0..100 (0 patient/slow, 100 urgent/fast) */
   tempo: number;
   cornerRoutine: CornerRoutine;
+  inPossessionShape: InPossessionShape;
+  pressingTrap: PressingTrap;
+  attackFocus: AttackFocus;
+  buildUpStyle: BuildUpStyle;
+  lineBehavior: LineBehavior;
+  manMarking?: boolean;
   assignments: SlotAssignment[];
 }
 

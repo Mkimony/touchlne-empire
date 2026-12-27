@@ -205,32 +205,32 @@ export function SimLabView({
   return (
     <div className="space-y-8">
       {/* Control panel */}
-      <div className="bg-[#131C2B] border border-[#243247] rounded-lg p-5 space-y-5">
+      <div className="bg-[#162922] border border-[#2A4A3D] rounded-lg p-5 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <h2 className="font-display text-2xl font-semibold tracking-tight text-white flex items-center gap-2">
-              <FlaskConical className="w-5 h-5 text-[#10B981]" />
+              <FlaskConical className="w-5 h-5 text-[#22C55E]" />
               Simulation Calibration Lab
             </h2>
-            <p className="text-xs text-[#94A3B8] max-w-2xl">
+            <p className="text-xs text-[#A3B8AE] max-w-2xl">
               54,000 fixed 10 Hz ticks per match sharded across a dedicated Web Worker pool. Use mirrored average-50 squads for realism &amp; xG calibration, and contrasting paired A/B tests to prove tactical instructions move the right metrics.
             </p>
           </div>
-          <div className="flex items-center gap-2 text-xs font-mono text-[#CBD5E1] tabular-nums">
-            <Cpu className="w-4 h-4 text-[#10B981]" />
+          <div className="flex items-center gap-2 text-xs font-mono text-[#D8E6DF] tabular-nums">
+            <Cpu className="w-4 h-4 text-[#22C55E]" />
             <span>{poolSize} workers ready</span>
             {usPerTickLive !== null && (
               <>
-                <span className="text-[#475569]">·</span>
-                <span className="text-[#10B981]">{usPerTickLive.toFixed(1)} µs/tick</span>
+                <span className="text-[#3F6A58]">·</span>
+                <span className="text-[#22C55E]">{usPerTickLive.toFixed(1)} µs/tick</span>
               </>
             )}
           </div>
         </div>
 
         {/* Mode selector + two-tier batch triggers */}
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-[#243247]">
-          <div className="flex items-center gap-1 p-1 bg-[#0B111B] border border-[#243247] rounded-lg">
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-[#2A4A3D]">
+          <div className="flex items-center gap-1 p-1 bg-[#0E1A16] border border-[#2A4A3D] rounded-lg">
             {(
               [
                 { id: 'mirrored_neutral', label: 'Mirrored Neutral' },
@@ -243,7 +243,7 @@ export function SimLabView({
                 onClick={() => setMode(opt.id)}
                 disabled={running}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  mode === opt.id ? 'bg-[#10B981] text-[#061210]' : 'text-[#94A3B8] hover:text-white'
+                  mode === opt.id ? 'bg-[#22C55E] text-[#052010]' : 'text-[#A3B8AE] hover:text-white'
                 } disabled:opacity-40`}
               >
                 {opt.label}
@@ -252,33 +252,33 @@ export function SimLabView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-[#94A3B8] mr-1">Everyday:</span>
+            <span className="text-xs text-[#A3B8AE] mr-1">Everyday:</span>
             <button
               onClick={() => runCalibrationBatch(40)}
               disabled={running}
-              className="px-3 py-1.5 text-xs font-mono font-medium bg-[#0B111B] border border-[#243247] text-white rounded-md hover:border-[#10B981] transition-colors disabled:opacity-40 whitespace-nowrap"
+              className="px-3 py-1.5 text-xs font-mono font-medium bg-[#0E1A16] border border-[#2A4A3D] text-white rounded-md hover:border-[#22C55E] transition-colors disabled:opacity-40 whitespace-nowrap"
             >
               Run 40
             </button>
             <button
               onClick={() => runCalibrationBatch(100)}
               disabled={running}
-              className="px-3 py-1.5 text-xs font-mono font-medium bg-[#0B111B] border border-[#243247] text-white rounded-md hover:border-[#10B981] transition-colors disabled:opacity-40 whitespace-nowrap"
+              className="px-3 py-1.5 text-xs font-mono font-medium bg-[#0E1A16] border border-[#2A4A3D] text-white rounded-md hover:border-[#22C55E] transition-colors disabled:opacity-40 whitespace-nowrap"
             >
               Run 100
             </button>
-            <span className="text-xs text-[#94A3B8] ml-2 mr-1">Full:</span>
+            <span className="text-xs text-[#A3B8AE] ml-2 mr-1">Full:</span>
             <button
               onClick={() => runCalibrationBatch(500)}
               disabled={running}
-              className="px-3 py-1.5 text-xs font-mono font-medium bg-[#10B981] text-[#061210] rounded-md hover:bg-[#34D399] transition-colors disabled:opacity-40 whitespace-nowrap"
+              className="px-3 py-1.5 text-xs font-mono font-medium bg-[#22C55E] text-[#052010] rounded-md hover:bg-[#4ADE80] transition-colors disabled:opacity-40 whitespace-nowrap"
             >
               Run 500
             </button>
             <button
               onClick={() => runCalibrationBatch(1000)}
               disabled={running}
-              className="px-3 py-1.5 text-xs font-mono font-medium bg-[#0B111B] border border-[#10B981]/60 text-[#10B981] rounded-md hover:bg-[#10B981]/10 transition-colors disabled:opacity-40 whitespace-nowrap"
+              className="px-3 py-1.5 text-xs font-mono font-medium bg-[#0E1A16] border border-[#22C55E]/60 text-[#22C55E] rounded-md hover:bg-[#22C55E]/10 transition-colors disabled:opacity-40 whitespace-nowrap"
             >
               Run 1,000
             </button>
@@ -297,7 +297,7 @@ export function SimLabView({
         {/* Live progress bar */}
         {running && (
           <div className="space-y-1.5 pt-2">
-            <div className="flex justify-between text-xs font-mono tabular-nums text-[#CBD5E1]">
+            <div className="flex justify-between text-xs font-mono tabular-nums text-[#D8E6DF]">
               <span>Running {runningLabel}</span>
               <span>
                 {progress.completed} / {progress.total} · {(progress.elapsedMs / 1000).toFixed(1)}s ·{' '}
@@ -306,9 +306,9 @@ export function SimLabView({
                   : 'estimating…'}
               </span>
             </div>
-            <div className="w-full h-1.5 bg-[#0B111B] rounded-full overflow-hidden">
+            <div className="w-full h-1.5 bg-[#0E1A16] rounded-full overflow-hidden">
               <div
-                className="h-full bg-[#10B981] transition-all duration-150"
+                className="h-full bg-[#22C55E] transition-all duration-150"
                 style={{ width: `${progress.total ? (progress.completed / progress.total) * 100 : 0}%` }}
               />
             </div>
@@ -320,24 +320,24 @@ export function SimLabView({
       {result && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Realism Metrics vs Target Bands */}
-          <div className="lg:col-span-7 bg-[#131C2B] border border-[#243247] rounded-lg overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-[#243247]">
+          <div className="lg:col-span-7 bg-[#162922] border border-[#2A4A3D] rounded-lg overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-[#2A4A3D]">
               <div>
                 <h3 className="font-display text-lg font-semibold text-white">
                   Realism Metrics ({result.agg.matches} matches)
                 </h3>
-                <p className="text-xs text-[#94A3B8] font-mono tabular-nums">
+                <p className="text-xs text-[#A3B8AE] font-mono tabular-nums">
                   {(result.agg.elapsedMs / 1000).toFixed(2)}s wall time · {result.agg.totalTicks.toLocaleString()} ticks · Corner {result.agg.cornerGoals} / FK {result.agg.fkGoals} / Pen {result.agg.penaltyGoals} / Throw {result.agg.throwInGoals}
                 </p>
               </div>
               <div className="flex gap-2 text-xs">
                 <button
                   onClick={() => onInspectSeed(result.agg.maxGoalsSeed)}
-                  className="text-[#10B981] hover:underline font-mono whitespace-nowrap"
+                  className="text-[#22C55E] hover:underline font-mono whitespace-nowrap"
                 >
                   Watch {result.agg.maxGoalsInMatch}G outlier
                 </button>
-                <span className="text-[#475569]">·</span>
+                <span className="text-[#3F6A58]">·</span>
                 <button
                   onClick={() => onInspectSeed(result.agg.minGoalsSeed)}
                   className="text-[#38BDF8] hover:underline font-mono whitespace-nowrap"
@@ -349,7 +349,7 @@ export function SimLabView({
 
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
-                <thead className="bg-[#0B111B]/60 text-[#94A3B8] border-b border-[#243247]">
+                <thead className="bg-[#0E1A16]/60 text-[#A3B8AE] border-b border-[#2A4A3D]">
                   <tr>
                     <th className="text-left font-medium px-5 py-2.5">Metric</th>
                     <th className="text-right font-medium px-3 py-2.5">Measured</th>
@@ -357,17 +357,17 @@ export function SimLabView({
                     <th className="text-right font-medium px-5 py-2.5">Check</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#243247]/60">
+                <tbody className="divide-y divide-[#2A4A3D]/60">
                   {metricRows.map((row) => (
-                    <tr key={row.label} className="hover:bg-[#1A2538]/60 transition-colors">
-                      <td className="px-5 py-2.5 text-[#E2E8F0]">{row.label}</td>
+                    <tr key={row.label} className="hover:bg-[#1F382E]/60 transition-colors">
+                      <td className="px-5 py-2.5 text-[#ECF4F0]">{row.label}</td>
                       <td className="px-3 py-2.5 text-right font-mono tabular-nums text-white font-medium">{row.value}</td>
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[#94A3B8]">{row.target}</td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[#A3B8AE]">{row.target}</td>
                       <td className="px-5 py-2.5 text-right font-mono text-[11px] font-semibold">
                         <span
                           className={
                             row.status === 'PASS'
-                              ? 'text-[#10B981]'
+                              ? 'text-[#22C55E]'
                               : row.status === 'INFO'
                                 ? 'text-[#38BDF8]'
                                 : 'text-[#F59E0B]'
@@ -385,15 +385,15 @@ export function SimLabView({
 
           {/* xG Decile Calibration & Goal-Minute Histogram */}
           <div className="lg:col-span-5 space-y-6">
-            <div className="bg-[#131C2B] border border-[#243247] rounded-lg overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-[#243247]">
+            <div className="bg-[#162922] border border-[#2A4A3D] rounded-lg overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-[#2A4A3D]">
                 <h3 className="font-display text-lg font-semibold text-white">xG Calibration Buckets</h3>
-                <p className="text-xs text-[#94A3B8]">
+                <p className="text-xs text-[#A3B8AE]">
                   Empirical observed goal rate vs average rawXG per shot bin.
                 </p>
               </div>
               <table className="w-full text-xs">
-                <thead className="bg-[#0B111B]/60 text-[#94A3B8] border-b border-[#243247]">
+                <thead className="bg-[#0E1A16]/60 text-[#A3B8AE] border-b border-[#2A4A3D]">
                   <tr>
                     <th className="text-left font-medium px-4 py-2">Bin</th>
                     <th className="text-right font-medium px-2 py-2">Shots</th>
@@ -402,17 +402,17 @@ export function SimLabView({
                     <th className="text-right font-medium px-4 py-2">Obs %</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#243247]/60 font-mono tabular-nums">
+                <tbody className="divide-y divide-[#2A4A3D]/60 font-mono tabular-nums">
                   {result.agg.xGBuckets.map((b) => {
                     const pred = b.shots > 0 ? (b.xGSum / b.shots) * 100 : 0;
                     const obs = b.shots > 0 ? (b.goals / b.shots) * 100 : 0;
                     return (
-                      <tr key={b.label} className="hover:bg-[#1A2538]/60">
-                        <td className="px-4 py-2 text-[#CBD5E1]">{b.label}</td>
-                        <td className="px-2 py-2 text-right text-[#94A3B8]">{b.shots}</td>
+                      <tr key={b.label} className="hover:bg-[#1F382E]/60">
+                        <td className="px-4 py-2 text-[#D8E6DF]">{b.label}</td>
+                        <td className="px-2 py-2 text-right text-[#A3B8AE]">{b.shots}</td>
                         <td className="px-2 py-2 text-right text-white">{b.goals}</td>
                         <td className="px-2 py-2 text-right text-[#38BDF8]">{b.shots ? `${pred.toFixed(1)}%` : '—'}</td>
-                        <td className="px-4 py-2 text-right text-[#10B981]">{b.shots ? `${obs.toFixed(1)}%` : '—'}</td>
+                        <td className="px-4 py-2 text-right text-[#22C55E]">{b.shots ? `${obs.toFixed(1)}%` : '—'}</td>
                       </tr>
                     );
                   })}
@@ -420,10 +420,10 @@ export function SimLabView({
               </table>
             </div>
 
-            <div className="bg-[#131C2B] border border-[#243247] rounded-lg p-5 space-y-3">
+            <div className="bg-[#162922] border border-[#2A4A3D] rounded-lg p-5 space-y-3">
               <div>
                 <h3 className="font-display text-lg font-semibold text-white">Goals by 10-Min Window</h3>
-                <p className="text-xs text-[#94A3B8]">Verifies fatigue lifts scoring rates in late windows.</p>
+                <p className="text-xs text-[#A3B8AE]">Verifies fatigue lifts scoring rates in late windows.</p>
               </div>
               <div className="grid grid-cols-10 gap-1.5 items-end h-28 pt-2">
                 {result.agg.goalMinutesHist.map((count, i) => {
@@ -431,14 +431,14 @@ export function SimLabView({
                   const hPct = (count / maxC) * 100;
                   return (
                     <div key={i} className="flex flex-col items-center gap-1 h-full justify-end">
-                      <span className="font-mono text-[10px] text-[#94A3B8] tabular-nums">{count}</span>
-                      <div className="w-full bg-[#0B111B] rounded-sm h-20 flex items-end overflow-hidden">
+                      <span className="font-mono text-[10px] text-[#A3B8AE] tabular-nums">{count}</span>
+                      <div className="w-full bg-[#0E1A16] rounded-sm h-20 flex items-end overflow-hidden">
                         <div
-                          className={`w-full rounded-sm ${i >= 7 ? 'bg-[#F59E0B]' : 'bg-[#10B981]'}`}
+                          className={`w-full rounded-sm ${i >= 7 ? 'bg-[#F59E0B]' : 'bg-[#22C55E]'}`}
                           style={{ height: `${Math.max(4, hPct)}%` }}
                         />
                       </div>
-                      <span className="font-mono text-[9px] text-[#64748B] tabular-nums">
+                      <span className="font-mono text-[9px] text-[#6E8A7E] tabular-nums">
                         {i === 9 ? '90+' : `${i * 10}`}
                       </span>
                     </div>
@@ -451,13 +451,13 @@ export function SimLabView({
       )}
 
       {/* Paired A/B Tactical Sensitivity Suite */}
-      <div className="bg-[#131C2B] border border-[#243247] rounded-lg p-5 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#243247] pb-4">
+      <div className="bg-[#162922] border border-[#2A4A3D] rounded-lg p-5 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#2A4A3D] pb-4">
           <div>
             <h3 className="font-display text-xl font-semibold text-white">
               Paired A/B Tactical Sensitivity Suite
             </h3>
-            <p className="text-xs text-[#94A3B8]">
+            <p className="text-xs text-[#A3B8AE]">
               Holds seeds constant &amp; swaps Home/Away pairs while flipping one instruction, role set, or rating gap at a time.
             </p>
           </div>
@@ -466,7 +466,7 @@ export function SimLabView({
               value={abPairs}
               onChange={(e) => setAbPairs(Number(e.target.value))}
               disabled={running}
-              className="bg-[#0B111B] border border-[#243247] text-xs font-mono text-white px-2.5 py-1.5 rounded-md focus:outline-none focus:border-[#10B981]"
+              className="bg-[#0E1A16] border border-[#2A4A3D] text-xs font-mono text-white px-2.5 py-1.5 rounded-md focus:outline-none focus:border-[#22C55E]"
             >
               <option value={20}>20 matches / test</option>
               <option value={40}>40 matches / test</option>
@@ -476,7 +476,7 @@ export function SimLabView({
             <button
               onClick={() => runABSuite(abPairs)}
               disabled={running}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium bg-[#10B981] text-[#061210] rounded-md hover:bg-[#34D399] transition-colors disabled:opacity-40 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium bg-[#22C55E] text-[#052010] rounded-md hover:bg-[#4ADE80] transition-colors disabled:opacity-40 whitespace-nowrap"
             >
               <Play className="w-3.5 h-3.5" />
               Run 5-Test A/B Suite
@@ -485,39 +485,39 @@ export function SimLabView({
         </div>
 
         {!abResults && (
-          <p className="text-xs text-[#94A3B8] py-4">
+          <p className="text-xs text-[#A3B8AE] py-4">
             Run the suite to verify pressing fatigue, passing style, mentality openness, F9/Poacher &amp; Winger/IF centroid shifts, and +15 rating advantage.
           </p>
         )}
 
         {abResults && abResults.length > 0 && (
-          <div className="divide-y divide-[#243247]">
+          <div className="divide-y divide-[#2A4A3D]">
             {abResults.map((t) => (
               <div key={t.id} className="py-4 first:pt-0 last:pb-0 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     {t.passed ? (
-                      <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
+                      <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
                     ) : (
                       <XCircle className="w-4 h-4 text-[#F59E0B] shrink-0" />
                     )}
                     <span className="font-medium text-sm text-white">{t.title}</span>
-                    <span className="text-xs text-[#64748B]">·</span>
-                    <span className="text-xs text-[#94A3B8]">{t.sideALabel} vs {t.sideBLabel}</span>
+                    <span className="text-xs text-[#6E8A7E]">·</span>
+                    <span className="text-xs text-[#A3B8AE]">{t.sideALabel} vs {t.sideBLabel}</span>
                   </div>
-                  <span className={`font-mono text-xs font-semibold ${t.passed ? 'text-[#10B981]' : 'text-[#F59E0B]'}`}>
+                  <span className={`font-mono text-xs font-semibold ${t.passed ? 'text-[#22C55E]' : 'text-[#F59E0B]'}`}>
                     {t.passed ? 'PASS' : 'CHECK'} · {t.matchesPerSide}m · {(t.elapsedMs / 1000).toFixed(1)}s
                   </span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-1.5 pl-6">
                   {t.checks.map((c) => (
                     <div key={c.label} className="flex items-center justify-between gap-3 text-xs font-mono tabular-nums">
-                      <span className="font-sans text-[#CBD5E1] truncate">{c.label}</span>
+                      <span className="font-sans text-[#D8E6DF] truncate">{c.label}</span>
                       <span className="shrink-0">
                         <span className="text-white">{c.valueA.toFixed(1)}{c.unit}</span>
-                        <span className="text-[#475569] mx-1">vs</span>
-                        <span className="text-[#94A3B8]">{c.valueB.toFixed(1)}{c.unit}</span>
-                        <span className={`ml-2 font-semibold ${c.passed ? 'text-[#10B981]' : 'text-[#F59E0B]'}`}>
+                        <span className="text-[#3F6A58] mx-1">vs</span>
+                        <span className="text-[#A3B8AE]">{c.valueB.toFixed(1)}{c.unit}</span>
+                        <span className={`ml-2 font-semibold ${c.passed ? 'text-[#22C55E]' : 'text-[#F59E0B]'}`}>
                           {c.delta >= 0 ? `+${c.delta.toFixed(1)}` : c.delta.toFixed(1)}
                         </span>
                       </span>

@@ -182,7 +182,7 @@ export function computeThroughBallAim(
 ): boolean {
   const dir = attacksRight ? 1 : -1;
   const dist = Math.hypot(runner.x - passer.x, runner.y - passer.y);
-  if (dist < 9.0 || dist > 45.0) return false;
+  if (dist < 8.0 || dist > 45.0) return false;
 
   const runnerSpeed = Math.hypot(runner.vx, runner.vy);
   let runDirX: number;
@@ -205,12 +205,12 @@ export function computeThroughBallAim(
   // Must actually be running forward toward opponent goal
   if (runDirX * dir < 0.25) return false;
 
-  const lead = clamp(6.0 + (runner.attrs.pace / 100) * 8.5 + runnerSpeed * 0.55, 5.5, 16.0);
+  const lead = clamp(5.5 + (runner.attrs.pace / 100) * 8.0 + runnerSpeed * 0.5, 5.0, 15.0);
   const aimX = clamp(runner.x + runDirX * lead, 2.0, PITCH_LENGTH - 2.0);
   const aimY = clamp(runner.y + runDirY * lead, 2.0, PITCH_WIDTH - 2.0);
 
-  // Must gain at least 5.5 m closer to goal than runner currently is
-  if ((aimX - runner.x) * dir < 5.5) return false;
+  // Must gain at least 5.0 m closer to goal than runner currently is
+  if ((aimX - runner.x) * dir < 5.0) return false;
 
   // Corridor check: elite passing/technique narrows the required clean corridor by up to 45%
   const quality = (passer.attrs.passing + passer.attrs.technique) / 200;

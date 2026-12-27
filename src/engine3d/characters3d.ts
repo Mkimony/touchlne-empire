@@ -14,9 +14,11 @@ const GLB_SOURCES: Record<ModelKind, string> = {
 const FBX_PLAYER_URL = '/models/fbx/player.fbx';
 
 const FBX_ANIM_URLS = {
-  Idle: '/models/fbx/idle.fbx',
-  JogFwd: '/models/fbx/jog_fwd.fbx',
+  Idle: '/models/fbx/off_idle.fbx',
+  JogFwd: '/models/fbx/run_fwd.fbx',
   JogBack: '/models/fbx/jog_back.fbx',
+  DribbleDiag: '/models/fbx/dribble_diag.fbx',
+  StallBall: '/models/fbx/stall_ball.fbx',
   StrafeLeft: '/models/fbx/strafe_left.fbx',
   StrafeRight: '/models/fbx/strafe_right.fbx',
   Kick: '/models/fbx/kick.fbx',
@@ -199,7 +201,7 @@ function contrastText(hex: number): string {
   const r = (hex >> 16) & 255;
   const g = (hex >> 8) & 255;
   const b = hex & 255;
-  return r * 0.299 + g * 0.587 + b * 0.114 > 148 ? '#0B111B' : '#F8FAFC';
+  return r * 0.299 + g * 0.587 + b * 0.114 > 148 ? '#0E1A16' : '#F8FAFC';
 }
 
 function makeKitNumberTexture(num: number, jerseyHex: number): THREE.CanvasTexture {
@@ -456,6 +458,7 @@ export interface PlayerRig3D {
     diveRight?: boolean,
     localFwd?: number,
     localLeft?: number,
+    hasBall?: boolean,
   ) => void;
   dispose: () => void;
 }
@@ -842,6 +845,7 @@ export function createPlayerRig3D(opts: {
     diveRight = true,
     localFwd = speedMps,
     localLeft = 0,
+    hasBall = false,
   ) => {
     if (kickCooldown > 0) kickCooldown -= dt;
     if (diveCooldown > 0) diveCooldown -= dt;
@@ -862,6 +866,7 @@ export function createPlayerRig3D(opts: {
         action === 'shoot' ||
         action === 'clear' ||
         action === 'tackle' ||
+        action === 'slide_tackle' ||
         action === 'intercept';
       if (isKickAction && action !== prevSimAction && kickCooldown <= 0 && actions.Kick) {
         playOneShot('Kick', 0.08);
@@ -921,19 +926,30 @@ export function createPlayerRig3D(opts: {
         }
       }
     } else {
+      const isSlideTackleAction = action === 'slide_tackle' && action !== prevSimAction && tackleCooldown <= 0;
       const isTackleAction = action === 'tackle' && action !== prevSimAction && tackleCooldown <= 0;
+      const isTripAction = action === 'trip' && action !== prevSimAction && tackleCooldown <= 0;
       const isKickAction =
         (action === 'pass' || action === 'cross' || action === 'shoot' || action === 'clear' || action === 'intercept') &&
         action !== prevSimAction &&
         kickCooldown <= 0;
       const isSetPiece = action === 'set_piece' && action !== prevSimAction && kickCooldown <= 0;
 
-      if (isTackleAction) {
+      if (isSlideTackleAction) {
+        const clip = actions.SlideTackle ? 'SlideTackle' : 'Tackle';
+        if (actions[clip]) {
+          playOneShot(clip, 0.06, 1.15);
+          tackleCooldown = 0.85;
+        }
+      } else if (isTackleAction) {
         const clip = actions.Tackle ? 'Tackle' : 'SlideTackle';
         if (actions[clip]) {
-          playOneShot(clip, 0.07, 1.25);
-          tackleCooldown = 1.0;
+          playOneShot(clip, 0.06, 1.2);
+          tackleCooldown = 0.8;
         }
+      } else if (isTripAction && actions.Trip) {
+        playOneShot('Trip', 0.07, 1.15);
+        tackleCooldown = 0.7;
       } else if (isKickAction) {
         let clip: string;
         let ts = 1.15;
@@ -958,36 +974,56 @@ export function createPlayerRig3D(opts: {
       }
 
       if (!oneShotAction) {
-        if (speedMps > 0.35) {
+        const isCarrying = hasBall || action === 'carry';
+        if (speedMps > 0.25) {
           const absF = Math.abs(localFwd);
           const absL = Math.abs(localLeft);
-          if (absL > absF * 1.25 && speedMps < 5.5) {
+          if (isCarrying && actions.DribbleDiag) {
+            playLocomotion('DribbleDiag', 0.11);
+          } else if (absL > absF * 1.45 && speedMps < 4.5) {
             const strafe = localLeft >= 0 ? 'StrafeLeft' : 'StrafeRight';
-            playLocomotion(actions[strafe] ? strafe : 'JogFwd', 0.14);
-          } else if (localFwd < -0.6 && speedMps < 5.5 && actions.JogBack) {
-            playLocomotion('JogBack', 0.14);
+            playLocomotion(actions[strafe] ? strafe : 'JogFwd', 0.12);
+          } else if (localFwd < -0.9 && speedMps < 4.5 && actions.JogBack) {
+            playLocomotion('JogBack', 0.12);
           } else {
-            playLocomotion('JogFwd', 0.15);
+            playLocomotion('JogFwd', 0.12);
           }
         } else {
-          playLocomotion('Idle', 0.18);
+          playLocomotion('Idle', 0.16);
         }
       }
     }
 
     prevSimAction = action;
 
-    // Scale locomotion playback speed to match player's actual ground speed
+    // Athletic forward lean when running/sprinting or carrying the ball at pace
+    if (modelRoot) {
+      const targetLean =
+        !isGK && speedMps > 4.8
+          ? 0.14
+          : !isGK && (hasBall || action === 'carry') && speedMps > 1.8
+            ? 0.11
+            : !isGK && speedMps > 2.0
+              ? 0.06
+              : 0.0;
+      modelRoot.rotation.x += (targetLean - modelRoot.rotation.x) * Math.min(1, dt * 10);
+    }
+
+    // Scale locomotion playback speed briskly so players run athletically instead of walking
     if (!oneShotAction) {
-      if (currentClipName === 'JogFwd' || currentClipName === 'JogBack') {
-        currentAction?.setEffectiveTimeScale(THREE.MathUtils.clamp(speedMps / 5.4, 0.72, 1.55));
+      if (currentClipName === 'DribbleDiag') {
+        currentAction?.setEffectiveTimeScale(THREE.MathUtils.clamp(speedMps / 3.4, 1.08, 2.0));
+      } else if (currentClipName === 'JogFwd') {
+        currentAction?.setEffectiveTimeScale(THREE.MathUtils.clamp(speedMps / 3.6, 1.05, 1.95));
+      } else if (currentClipName === 'JogBack') {
+        currentAction?.setEffectiveTimeScale(THREE.MathUtils.clamp(speedMps / 4.0, 0.95, 1.65));
       } else if (
         currentClipName === 'StrafeLeft' ||
         currentClipName === 'StrafeRight' ||
         currentClipName === 'GKSidestepL' ||
         currentClipName === 'GKSidestepR'
       ) {
-        currentAction?.setEffectiveTimeScale(THREE.MathUtils.clamp(speedMps / 3.8, 0.75, 1.45));
+        currentAction?.setEffectiveTimeScale(THREE.MathUtils.clamp(speedMps / 3.4, 0.85, 1.55));
       } else if (currentClipName === 'Idle' || currentClipName === 'GKIdle') {
         currentAction?.setEffectiveTimeScale(isGK ? 0.92 : 1.0);
       }

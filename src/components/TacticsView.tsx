@@ -47,6 +47,12 @@ import {
 } from '../engine/roles.ts';
 import type { ManagedPlayer } from '../game/types.ts';
 import {
+  computeTeamTacticalSummary,
+  evaluatePlayerTacticalRating,
+  PlayerTacticalRating,
+} from '../engine/tacticalRatings.ts';
+import { getPlayerPositionLabel } from '../game/careerEngine.ts';
+import {
   deleteSavedTactic,
   listSavedTactics,
   SavedTactic,
@@ -61,7 +67,12 @@ interface TacticsViewProps {
   onUpdateTactic: (side: TeamSide, next: TeamTactic) => void;
   hideOpponent?: boolean;
   benchPlayers?: ManagedPlayer[];
+  allPlayers?: ManagedPlayer[];
   playerRatings?: Record<string, number>;
+  defaultFormation?: FormationId;
+  season?: number;
+  currentWeek?: number;
+  totalWeeks?: number;
   onSwapSub?: (starterId: string, benchId: string) => void;
   onOpenPlayer?: (playerId: string) => void;
 }
@@ -207,7 +218,7 @@ function computePhaseAnchor(
 }
 
 function fitTone(score: number): { ring: string; text: string } {
-  if (score >= 74) return { ring: '#22C55E', text: 'text-[#22C55E]' };
+  if (score >= 74) return { ring: '#2EA043', text: 'text-[#2EA043]' };
   if (score >= 65) return { ring: '#F59E0B', text: 'text-[#F59E0B]' };
   return { ring: '#EF4444', text: 'text-[#EF4444]' };
 }
@@ -222,10 +233,10 @@ function isLightHex(hex: string): boolean {
 }
 
 function ratingBadgeColors(ovr: number): string {
-  if (ovr >= 80) return 'bg-[#22C55E] text-[#052010] border-[#052010]/40';
-  if (ovr >= 72) return 'bg-[#38BDF8] text-[#052010] border-[#052010]/40';
-  if (ovr >= 64) return 'bg-[#F59E0B] text-[#052010] border-[#052010]/40';
-  return 'bg-[#6E8A7E] text-white border-[#0E1A16]/50';
+  if (ovr >= 80) return 'bg-[#238636] text-white border-[#FFFFFF]/40';
+  if (ovr >= 72) return 'bg-[#38BDF8] text-[#FFFFFF] border-[#FFFFFF]/40';
+  if (ovr >= 64) return 'bg-[#F59E0B] text-[#FFFFFF] border-[#FFFFFF]/40';
+  return 'bg-[#6A7985] text-white border-[#11161A]/50';
 }
 
 function MiniJersey({
@@ -241,8 +252,8 @@ function MiniJersey({
   isSelected: boolean;
   isSubTarget: boolean;
 }) {
-  const textFill = isLightHex(primaryColor) ? '#0E1A16' : '#FFFFFF';
-  const strokeColor = isSubTarget ? '#22C55E' : isSelected ? '#FFFFFF' : 'rgba(11,17,27,0.85)';
+  const textFill = isLightHex(primaryColor) ? '#11161A' : '#FFFFFF';
+  const strokeColor = isSubTarget ? '#2EA043' : isSelected ? '#FFFFFF' : 'rgba(11,17,27,0.85)';
   const strokeW = isSubTarget ? 2.4 : isSelected ? 2 : 1.1;
   return (
     <svg viewBox="0 0 38 34" className="w-9 h-8 drop-shadow-[0_2px_3px_rgba(0,0,0,0.55)]" aria-hidden="true">
@@ -280,6 +291,22 @@ function MiniJersey({
   );
 }
 
+function deltaTextClass(delta: number): string {
+  if (delta >= 2) return 'text-[#3FB950]';
+  if (delta === 1) return 'text-[#56D364]';
+  if (delta === 0) return 'text-[#94A3B0]';
+  if (delta >= -2) return 'text-[#F59E0B]';
+  return 'text-[#F87171]';
+}
+
+function deltaBadgeClass(delta: number): string {
+  if (delta >= 2) return 'bg-[#238636] text-white border-[#3FB950]/50';
+  if (delta === 1) return 'bg-[#238636]/25 text-[#56D364] border-[#2EA043]/40';
+  if (delta === 0) return 'bg-[#11161A] text-[#94A3B0] border-[#2A343D]';
+  if (delta >= -2) return 'bg-[#F59E0B]/20 text-[#FBBF24] border-[#F59E0B]/40';
+  return 'bg-[#DC2626]/25 text-[#FCA5A5] border-[#F87171]/45';
+}
+
 export function TacticsView({
   homeSquad,
   awaySquad,
@@ -288,7 +315,12 @@ export function TacticsView({
   onUpdateTactic,
   hideOpponent = false,
   benchPlayers = [],
+  allPlayers,
   playerRatings,
+  defaultFormation,
+  season = 1,
+  currentWeek = 1,
+  totalWeeks = 22,
   onSwapSub,
   onOpenPlayer,
 }: TacticsViewProps) {
@@ -296,7 +328,8 @@ export function TacticsView({
   const [selectedSlot, setSelectedSlot] = useState<number>(10);
   const [swapMode, setSwapMode] = useState(false);
   const [pitchPhase, setPitchPhase] = useState<PitchPhase>('base');
-  const [showZones, setShowZones] = useState(true);
+  const [showZones, setShowZones] = useState(false);
+  const [isActivelyDragging, setIsActivelyDragging] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showSavedTactics, setShowSavedTactics] = useState(false);
   const [savedTactics, setSavedTactics] = useState<SavedTactic[]>(() => listSavedTactics());
@@ -346,6 +379,59 @@ export function TacticsView({
     [activePlayer.attrs, activeAssignment.role]
   );
   const allowedRoles = useMemo(() => getAllowedRolesForSlot(activeSlotDef), [activeSlotDef]);
+
+  const tacticalSummary = useMemo(
+    () =>
+      computeTeamTacticalSummary({
+        tactic,
+        effectiveSlots,
+        squadPlayers: squad.players,
+        allManagedPlayers: side === 'home' ? allPlayers : undefined,
+        playerRatings,
+        defaultFormation: side === 'home' ? defaultFormation : undefined,
+        season,
+        currentWeek,
+        totalWeeks,
+      }),
+    [tactic, effectiveSlots, squad.players, side, allPlayers, playerRatings, defaultFormation, season, currentWeek, totalWeeks]
+  );
+  const activeRating: PlayerTacticalRating | undefined = tacticalSummary.byPlayerId[activePlayer.id];
+
+  const benchRatings = useMemo(() => {
+    if (!allPlayers || benchPlayers.length === 0) return {} as Record<string, PlayerTacticalRating>;
+    const managedById = new Map<string, ManagedPlayer>();
+    for (const p of allPlayers) managedById.set(p.id, p);
+    const clubHasPlayed = allPlayers.some((p) => (p.appearances ?? 0) > 0);
+    const baseStarterIds = new Set(tactic.assignments.map((a) => a.playerId));
+    const baseStarters: ManagedPlayer[] = [];
+    for (let i = 0; i < tactic.assignments.length; i++) {
+      if (i === selectedSlot) continue;
+      const mp = managedById.get(tactic.assignments[i].playerId);
+      if (mp) baseStarters.push(mp);
+    }
+
+    const out: Record<string, PlayerTacticalRating> = {};
+    for (const bp of benchPlayers) {
+      out[bp.id] = evaluatePlayerTacticalRating({
+        baseOvr: bp.overall,
+        attrs: bp.attrs,
+        playerGroup: bp.positionGroup,
+        defaultRole: bp.defaultRole,
+        slot: activeSlotDef,
+        assignedRole: activeAssignment.role,
+        duty: activeAssignment.duty,
+        tactic,
+        managedPlayer: bp,
+        starterIds: baseStarterIds,
+        starterPlayers: baseStarters,
+        clubHasPlayed,
+        teamFamiliarityPct: tacticalSummary.teamFamiliarityPct,
+      });
+    }
+    return out;
+  }, [allPlayers, benchPlayers, tactic, selectedSlot, activeSlotDef, activeAssignment.role, activeAssignment.duty, tacticalSummary.teamFamiliarityPct]);
+
+  const zonesVisible = showZones || isActivelyDragging;
 
   const sortedBench = useMemo(() => {
     return benchPlayers
@@ -506,7 +592,10 @@ export function TacticsView({
       const dr = dragRef.current;
       if (!dr) return;
       const distPx = Math.hypot(e.clientX - dr.startX, e.clientY - dr.startY);
-      if (distPx > 5) dr.moved = true;
+      if (distPx > 5 && !dr.moved) {
+        dr.moved = true;
+        setIsActivelyDragging(true);
+      }
       if (!dr.moved) return;
 
       const pInfo = pointerToPitch(e.clientX, e.clientY);
@@ -558,6 +647,7 @@ export function TacticsView({
 
       setDraggingSlot(null);
       setDraggingBenchId(null);
+      setIsActivelyDragging(false);
       setDragPos(null);
       setHoverPitchSubSlot(null);
       setHoverBenchId(null);
@@ -701,14 +791,14 @@ export function TacticsView({
   return (
     <div className="h-full min-h-0 flex flex-col gap-2 overflow-hidden relative">
       {/* Compact toolbar — NO presets, clean Advanced Tactics button */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#2A4A3D]">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#2A343D]">
         <div className="flex items-center gap-2.5 min-w-0">
           {canSwitchSide ? (
-            <div className="flex items-center gap-1 p-0.5 bg-[#162922] border border-[#2A4A3D] rounded-md">
+            <div className="flex items-center gap-1 p-0.5 bg-[#181F25] border border-[#2A343D] rounded-[2px]">
               <button
                 onClick={() => setSideState('home')}
                 className={`px-3 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
-                  side === 'home' ? 'bg-[#22C55E] text-[#052010]' : 'text-[#A3B8AE] hover:text-white'
+                  side === 'home' ? 'bg-[#238636] text-white' : 'text-[#94A3B0] hover:text-white'
                 }`}
               >
                 {homeSquad.name}
@@ -716,7 +806,7 @@ export function TacticsView({
               <button
                 onClick={() => setSideState('away')}
                 className={`px-3 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
-                  side === 'away' ? 'bg-[#38BDF8] text-[#052010]' : 'text-[#A3B8AE] hover:text-white'
+                  side === 'away' ? 'bg-[#38BDF8] text-[#FFFFFF]' : 'text-[#94A3B0] hover:text-white'
                 }`}
               >
                 {awaySquad!.name}
@@ -725,7 +815,7 @@ export function TacticsView({
           ) : (
             <h2 className="font-display text-xl font-semibold tracking-tight text-white whitespace-nowrap flex items-center gap-2">
               <span>{squad.name}</span>
-              <span className="font-mono text-sm font-semibold text-[#22C55E] px-2 py-0.5 rounded bg-[#22C55E]/10 border border-[#22C55E]/30">
+              <span className="font-mono text-sm font-semibold text-[#2EA043] px-2 py-0.5 rounded bg-[#2EA043]/10 border border-[#2EA043]/30">
                 {dynamicShape}
               </span>
               {hasCustomPositions && (
@@ -735,18 +825,54 @@ export function TacticsView({
               )}
             </h2>
           )}
-          {feedback ? (
+          {!feedback && (
+            <div className="flex items-center gap-1.5 font-mono text-[10px] tabular-nums">
+              <span
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[#181F25] border border-[#2A343D] text-[#C9D3DC]"
+                title={`Team XI Base Avg ${tacticalSummary.avgBaseOvr} → Effective ${tacticalSummary.avgEffectiveOvr}`}
+              >
+                <span className="text-[#6A7985]">XI</span>
+                <span className="text-white font-semibold">{tacticalSummary.avgEffectiveOvr.toFixed(1)}</span>
+                <span className={deltaTextClass(Math.round(tacticalSummary.avgDelta))}>
+                  {tacticalSummary.avgDelta > 0 ? `+${tacticalSummary.avgDelta.toFixed(1)}` : tacticalSummary.avgDelta.toFixed(1)}
+                </span>
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[#181F25] border border-[#2A343D] ${
+                  tacticalSummary.teamFamiliarityPct >= 75
+                    ? 'text-[#3FB950]'
+                    : tacticalSummary.teamFamiliarityPct >= 55
+                      ? 'text-[#FBBF24]'
+                      : 'text-[#F87171]'
+                }`}
+                title="Tactic familiarity across shape, instructions, and weekly training"
+              >
+                <span className="text-[#6A7985]">FAM</span>
+                <span className="font-semibold">{tacticalSummary.teamFamiliarityPct}%</span>
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[#181F25] border border-[#2A343D] ${
+                  tacticalSummary.teamChemistryPct >= 72
+                    ? 'text-[#3FB950]'
+                    : tacticalSummary.teamChemistryPct >= 52
+                      ? 'text-[#FBBF24]'
+                      : 'text-[#F87171]'
+                }`}
+                title="Squad links & cohesion among the starting XI"
+              >
+                <span className="text-[#6A7985]">CHM</span>
+                <span className="font-semibold">{tacticalSummary.teamChemistryPct}%</span>
+              </span>
+            </div>
+          )}
+          {feedback && (
             <button
               onClick={() => setFeedback(null)}
-              className="text-[11px] text-[#4ADE80] hover:text-white transition-colors truncate max-w-[260px]"
+              className="text-[11px] text-[#3FB950] hover:text-white transition-colors truncate max-w-[260px]"
               title="Dismiss"
             >
               {feedback}
             </button>
-          ) : (
-            <span className="hidden xl:inline text-[11px] text-[#A3B8AE] truncate">
-              Drag between pitch &amp; bench to substitute, or drop onto any zone
-            </span>
           )}
         </div>
 
@@ -756,8 +882,8 @@ export function TacticsView({
             disabled={selectedSlot === 0}
             className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded border transition-colors whitespace-nowrap shrink-0 ${
               swapMode
-                ? 'bg-[#22C55E] border-[#22C55E] text-[#052010]'
-                : 'bg-[#162922] border-[#2A4A3D] text-[#D8E6DF] hover:border-[#22C55E] disabled:opacity-40'
+                ? 'bg-[#2EA043] border-[#2EA043] text-[#FFFFFF]'
+                : 'bg-[#181F25] border-[#2A343D] text-[#C9D3DC] hover:border-[#2EA043] disabled:opacity-40'
             }`}
           >
             <ArrowLeftRight className="w-3 h-3" />
@@ -767,7 +893,7 @@ export function TacticsView({
             onClick={handleResetPositions}
             disabled={!hasCustomPositions}
             title="Reset custom positions to base formation"
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border bg-[#162922] border-[#2A4A3D] text-[#D8E6DF] hover:border-[#F59E0B] hover:text-white disabled:opacity-35 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border bg-[#181F25] border-[#2A343D] text-[#C9D3DC] hover:border-[#F59E0B] hover:text-white disabled:opacity-35 transition-colors whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-3 h-3" />
             Reset
@@ -778,14 +904,14 @@ export function TacticsView({
               setTacticSaveName(`${dynamicShape} Custom`);
               setShowSavedTactics(true);
             }}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded border bg-[#162922] border-[#2A4A3D] text-[#D8E6DF] hover:border-[#22C55E] hover:text-white transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded border bg-[#181F25] border-[#2A343D] text-[#C9D3DC] hover:border-[#2EA043] hover:text-white transition-colors whitespace-nowrap shrink-0"
           >
-            <Bookmark className="w-3 h-3 text-[#22C55E]" />
+            <Bookmark className="w-3 h-3 text-[#2EA043]" />
             Save Tactic
           </button>
           <button
             onClick={() => setShowAdvanced(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold rounded border bg-[#22C55E] border-[#22C55E] text-[#052010] hover:bg-[#4ADE80] transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold rounded border bg-[#2EA043] border-[#2EA043] text-[#FFFFFF] hover:bg-[#3FB950] transition-colors whitespace-nowrap shrink-0"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             Advanced Tactics
@@ -798,7 +924,7 @@ export function TacticsView({
         {/* Left: Pitch + Selected Player Role Inspector */}
         <div className="lg:col-span-7 min-h-0 flex flex-col items-center gap-2 overflow-hidden">
           <div className="shrink-0 w-full flex items-center justify-between gap-2">
-            <div className="flex items-center gap-0.5 p-0.5 bg-[#162922] border border-[#2A4A3D] rounded-md">
+            <div className="flex items-center gap-0.5 p-0.5 bg-[#181F25] border border-[#2A343D] rounded-[2px]">
               {(
                 [
                   { id: 'base', label: 'Base' },
@@ -811,8 +937,8 @@ export function TacticsView({
                   onClick={() => setPitchPhase(ph.id)}
                   className={`px-2.5 py-1 text-[10.5px] font-medium rounded transition-colors whitespace-nowrap ${
                     pitchPhase === ph.id
-                      ? 'bg-[#22C55E] text-[#052010]'
-                      : 'text-[#A3B8AE] hover:text-white'
+                      ? 'bg-[#238636] text-white'
+                      : 'text-[#94A3B0] hover:text-white'
                   }`}
                 >
                   {ph.label}
@@ -820,19 +946,20 @@ export function TacticsView({
               ))}
             </div>
             <div className="flex items-center gap-2">
-              <span className="hidden sm:inline font-mono text-[10px] text-[#A3B8AE] uppercase">
+              <span className="hidden sm:inline font-mono text-[10px] text-[#94A3B0] uppercase">
                 {tactic.mentality.replace('_', ' ')} · {tactic.manMarking ? 'Man Mark' : 'Zonal'}
               </span>
               <button
                 onClick={() => setShowZones((v) => !v)}
-                className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded border transition-colors whitespace-nowrap ${
-                  showZones
-                    ? 'bg-[#22C55E]/15 border-[#22C55E]/50 text-[#22C55E]'
-                    : 'bg-[#162922] border-[#2A4A3D] text-[#A3B8AE] hover:text-white'
+                title="Pin tactical zones open (auto-shown while dragging any player)"
+                className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-[2px] border transition-colors whitespace-nowrap ${
+                  zonesVisible
+                    ? 'bg-[#2EA043]/15 border-[#2EA043]/50 text-[#2EA043]'
+                    : 'bg-[#181F25] border-[#2A343D] text-[#94A3B0] hover:text-white'
                 }`}
               >
                 <Grid className="w-3 h-3" />
-                Zones
+                {showZones ? 'Zones On' : isActivelyDragging ? 'Zones' : 'Zones Auto'}
               </button>
             </div>
           </div>
@@ -845,8 +972,8 @@ export function TacticsView({
               onPointerLeave={() => {
                 if (!dragRef.current) setHoverZoneId(null);
               }}
-              className={`relative h-full max-h-full aspect-[68/105] bg-[#134E32] rounded-lg border overflow-hidden select-none shadow-inner touch-none transition-colors ${
-                draggingBenchId ? 'border-[#22C55E] ring-1 ring-[#22C55E]/40' : 'border-[#2A4A3D]'
+              className={`relative h-full max-h-full aspect-[68/105] bg-[#134E32] rounded-[3px] border overflow-hidden select-none shadow-inner touch-none transition-colors ${
+                draggingBenchId ? 'border-[#2EA043] ring-1 ring-[#2EA043]/40' : 'border-[#2A343D]'
               }`}
             >
               <svg viewBox="0 0 68 105" className="w-full h-full block">
@@ -860,7 +987,7 @@ export function TacticsView({
                     markerHeight="4"
                     orient="auto-start-reverse"
                   >
-                    <path d="M0,0 L6,3 L0,6 Z" fill="#22C55E" />
+                    <path d="M0,0 L6,3 L0,6 Z" fill="#2EA043" />
                   </marker>
                   <marker
                     id="tac-arrow-soft"
@@ -899,7 +1026,7 @@ export function TacticsView({
                   <circle cx="34" cy="93.5" r="0.55" fill="rgba(255,255,255,0.75)" />
                 </g>
 
-                {showZones && (
+                {zonesVisible && (
                   <g>
                     {PITCH_ZONE_GRID.map((z) => {
                       const rx = z.yMin * 68;
@@ -988,7 +1115,7 @@ export function TacticsView({
                             y1={y1}
                             x2={x2}
                             y2={y2}
-                            stroke={isSel ? '#22C55E' : 'rgba(255,255,255,0.42)'}
+                            stroke={isSel ? '#2EA043' : 'rgba(255,255,255,0.42)'}
                             strokeWidth={isSel ? 0.8 : 0.45}
                             strokeDasharray="1.6 1.1"
                             markerEnd={isSel ? 'url(#tac-arrow-active)' : 'url(#tac-arrow-soft)'}
@@ -1026,7 +1153,9 @@ export function TacticsView({
                 const isGK = i === 0;
                 const fit = computeRoleFitScore(pl.attrs, a.role);
                 const tone = fitTone(fit.score);
-                const ovr = playerRatings?.[pl.id] ?? fit.score;
+                const pEval = tacticalSummary.byPlayerId[pl.id];
+                const ovr = pEval?.effectiveOvr ?? playerRatings?.[pl.id] ?? fit.score;
+                const ovrDelta = pEval?.delta ?? 0;
 
                 const anc = activePhaseAnchors[i];
                 const displayPos =
@@ -1046,7 +1175,7 @@ export function TacticsView({
                     : slot.label;
 
                 const kitPrimary = isGK ? squad.gkColor : squad.primaryColor;
-                const kitSecondary = isGK ? '#0E1A16' : squad.secondaryColor;
+                const kitSecondary = isGK ? '#11161A' : squad.secondaryColor;
 
                 return (
                   <div
@@ -1073,10 +1202,19 @@ export function TacticsView({
                         isSubTarget={isSubTarget}
                       />
                       <span
-                        className={`absolute -top-1 -right-2 px-1 py-px rounded text-[8.5px] font-mono font-bold tabular-nums leading-none border shadow ${ratingBadgeColors(ovr)}`}
-                        title={`Overall Rating: ${ovr} · Role Fit: ${fit.score}/100`}
+                        className={`absolute -top-1.5 -right-3 inline-flex items-center gap-0.5 px-1 py-px rounded-[2px] text-[8.5px] font-mono font-bold tabular-nums leading-none border shadow ${ratingBadgeColors(ovr)}`}
+                        title={
+                          pEval
+                            ? `Effective OVR: ${ovr} (Base ${pEval.baseOvr}, ${ovrDelta >= 0 ? `+${ovrDelta}` : ovrDelta})\n${pEval.summary}`
+                            : `Overall Rating: ${ovr} · Role Fit: ${fit.score}/100`
+                        }
                       >
-                        {ovr}
+                        <span>{ovr}</span>
+                        {ovrDelta !== 0 && (
+                          <span className={`text-[7.5px] ${ovrDelta > 0 ? 'text-[#DDF4E2]' : 'text-[#FEE2E2]'}`}>
+                            {ovrDelta > 0 ? `+${ovrDelta}` : ovrDelta}
+                          </span>
+                        )}
                       </span>
                     </span>
 
@@ -1084,15 +1222,15 @@ export function TacticsView({
                     <div
                       className={`-mt-0.5 rounded overflow-hidden border shadow-md flex flex-col items-stretch ${
                         isSubTarget
-                          ? 'bg-[#22C55E] border-white'
+                          ? 'bg-[#2EA043] border-white'
                           : isSelected
-                            ? 'bg-[#0E1A16]/95 border-[#22C55E]'
-                            : 'bg-[#0E1A16]/92 border-white/15'
+                            ? 'bg-[#11161A]/95 border-[#2EA043]'
+                            : 'bg-[#11161A]/92 border-white/15'
                       }`}
                     >
                       <div
                         className={`px-1.5 py-px flex items-center justify-center gap-1 text-[8.5px] font-mono font-semibold whitespace-nowrap leading-tight ${
-                          isSubTarget ? 'text-[#052010]' : 'text-white'
+                          isSubTarget ? 'text-[#FFFFFF]' : 'text-white'
                         }`}
                       >
                         {!isSubTarget && (
@@ -1106,12 +1244,12 @@ export function TacticsView({
                       </div>
 
                       {!isSubTarget && (
-                        <div className="grid grid-cols-3 border-t border-white/10 bg-[#091410]/90">
+                        <div className="grid grid-cols-3 border-t border-white/10 bg-[#0D1216]/90">
                           {(
                             [
-                              { id: 'defend', short: 'DEF', activeCls: 'bg-[#38BDF8] text-[#052010]' },
-                              { id: 'support', short: 'SUP', activeCls: 'bg-[#22C55E] text-[#052010]' },
-                              { id: 'attack', short: 'ATT', activeCls: 'bg-[#F59E0B] text-[#052010]' },
+                              { id: 'defend', short: 'DEF', activeCls: 'bg-[#38BDF8] text-[#FFFFFF]' },
+                              { id: 'support', short: 'SUP', activeCls: 'bg-[#238636] text-white' },
+                              { id: 'attack', short: 'ATT', activeCls: 'bg-[#F59E0B] text-[#FFFFFF]' },
                             ] as const
                           ).map((dt) => {
                             const active = a.duty === dt.id;
@@ -1133,7 +1271,7 @@ export function TacticsView({
                                 className={`px-1 py-px text-[7px] font-mono font-bold tracking-tight leading-tight transition-colors ${
                                   active
                                     ? dt.activeCls
-                                    : 'text-[#6E8A7E] hover:text-white hover:bg-white/10'
+                                    : 'text-[#6A7985] hover:text-white hover:bg-white/10'
                                 }`}
                               >
                                 {dt.short}
@@ -1150,14 +1288,14 @@ export function TacticsView({
           </div>
 
           {/* Selected Player Role Inspector */}
-          <div className="shrink-0 w-full bg-[#162922] border border-[#2A4A3D] rounded-lg px-3 py-2 space-y-1.5">
+          <div className="shrink-0 w-full bg-[#181F25] border border-[#2A343D] rounded-[3px] px-3 py-2 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 min-w-0">
                   {onOpenPlayer ? (
                     <button
                       onClick={() => onOpenPlayer(activePlayer.id)}
-                      className="font-display text-base font-semibold text-white hover:text-[#4ADE80] truncate leading-tight transition-colors"
+                      className="font-display text-base font-semibold text-white hover:text-[#3FB950] truncate leading-tight transition-colors"
                     >
                       #{activePlayer.number} {activePlayer.name}
                     </button>
@@ -1166,18 +1304,49 @@ export function TacticsView({
                       #{activePlayer.number} {activePlayer.name}
                     </span>
                   )}
-                  <span className="px-1.5 py-px rounded bg-[#22C55E]/15 border border-[#22C55E]/35 font-mono text-[10px] text-[#22C55E] font-semibold shrink-0">
+                  <span className="px-1.5 py-px rounded-[2px] bg-[#2EA043]/15 border border-[#2EA043]/35 font-mono text-[10px] text-[#2EA043] font-semibold shrink-0">
                     {activeSlotDef.label}
                   </span>
+                  {activeRating && (
+                    <span
+                      className={`px-1.5 py-px rounded-[2px] border font-mono text-[10px] font-bold tabular-nums shrink-0 ${deltaBadgeClass(activeRating.delta)}`}
+                      title={activeRating.summary}
+                    >
+                      OVR {activeRating.effectiveOvr}{' '}
+                      {activeRating.delta !== 0 ? `(${activeRating.delta > 0 ? `+${activeRating.delta}` : activeRating.delta})` : ''}
+                    </span>
+                  )}
                   <span className={`inline-flex items-center gap-0.5 font-mono text-[10.5px] font-semibold shrink-0 ${activeFitTone.text}`}>
                     {activeFit.score}
                     <Star className="w-2.5 h-2.5 fill-current" />
-                    <span className="text-[#A3B8AE] font-normal">({activeFit.stars}★)</span>
                   </span>
                 </div>
-                <div className="text-[10px] font-mono text-[#A3B8AE] tabular-nums truncate">
-                  {activeRole.label} · PAS {activePlayer.attrs.passing} · FIN {activePlayer.attrs.finishing} · PAC {activePlayer.attrs.pace} · TAC {activePlayer.attrs.tackling}
-                </div>
+                {activeRating ? (
+                  <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                    {activeRating.factors.map((f) => (
+                      <span
+                        key={f.id}
+                        title={f.reason}
+                        className={`inline-flex items-center gap-0.5 px-1 py-px rounded-[2px] border text-[9px] font-mono tabular-nums leading-none ${deltaBadgeClass(f.delta)}`}
+                      >
+                        <span className="opacity-75">{f.shortLabel}</span>
+                        <span className="font-bold">{f.delta > 0 ? `+${f.delta}` : f.delta}</span>
+                      </span>
+                    ))}
+                    {(() => {
+                      const biggestIssue = [...activeRating.factors].sort((a, b) => a.delta - b.delta)[0];
+                      return biggestIssue && biggestIssue.delta < 0 ? (
+                        <span className="text-[9.5px] text-[#F59E0B] truncate max-w-[200px]">
+                          {biggestIssue.reason}
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
+                ) : (
+                  <div className="text-[10px] font-mono text-[#94A3B0] tabular-nums truncate">
+                    {activeRole.label} · PAS {activePlayer.attrs.passing} · FIN {activePlayer.attrs.finishing} · PAC {activePlayer.attrs.pace} · TAC {activePlayer.attrs.tackling}
+                  </div>
+                )}
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 {DUTIES.map((dt) => (
@@ -1190,8 +1359,8 @@ export function TacticsView({
                     }
                     className={`px-2 py-0.5 text-[10.5px] font-medium rounded border transition-colors whitespace-nowrap ${
                       activeAssignment.duty === dt.id
-                        ? 'bg-[#22C55E] border-[#22C55E] text-[#052010]'
-                        : 'bg-[#0E1A16] border-[#2A4A3D] text-[#D8E6DF] hover:border-[#3F6A58]'
+                        ? 'bg-[#2EA043] border-[#2EA043] text-[#FFFFFF]'
+                        : 'bg-[#11161A] border-[#2A343D] text-[#C9D3DC] hover:border-[#3B4854]'
                     }`}
                   >
                     {dt.label[0]}
@@ -1216,12 +1385,12 @@ export function TacticsView({
                     title={`${ROLES[rid].label} — Suitability ${rFit.score}/100 (${rFit.stars}★)`}
                     className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium rounded border transition-colors whitespace-nowrap ${
                       active
-                        ? 'bg-[#22C55E] border-[#22C55E] text-[#052010]'
-                        : 'bg-[#0E1A16] border-[#2A4A3D] text-[#D8E6DF] hover:border-[#3F6A58]'
+                        ? 'bg-[#2EA043] border-[#2EA043] text-[#FFFFFF]'
+                        : 'bg-[#11161A] border-[#2A343D] text-[#C9D3DC] hover:border-[#3B4854]'
                     }`}
                   >
                     <span>{ROLES[rid].shortLabel}</span>
-                    <span className={`font-mono text-[9.5px] tabular-nums ${active ? 'text-[#052010]/75 font-bold' : rTone.text}`}>
+                    <span className={`font-mono text-[9.5px] tabular-nums ${active ? 'text-[#FFFFFF]/75 font-bold' : rTone.text}`}>
                       {rFit.score}
                     </span>
                   </button>
@@ -1232,14 +1401,14 @@ export function TacticsView({
         </div>
 
         {/* Right: Bench & Drag-to-Swap Substitutes */}
-        <div className="lg:col-span-5 min-h-0 bg-[#162922] border border-[#2A4A3D] rounded-lg flex flex-col overflow-hidden">
-          <div className="shrink-0 px-3 py-2 border-b border-[#2A4A3D] space-y-2">
+        <div className="lg:col-span-5 min-h-0 bg-[#181F25] border border-[#2A343D] rounded-[3px] flex flex-col overflow-hidden">
+          <div className="shrink-0 px-3 py-2 border-b border-[#2A343D] space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <h3 className="text-xs font-semibold text-white">Bench &amp; Reserves</h3>
-                <span className="font-mono text-[10.5px] text-[#A3B8AE]">{benchPlayers.length}</span>
+                <span className="font-mono text-[10.5px] text-[#94A3B0]">{benchPlayers.length}</span>
               </div>
-              <span className="text-[10px] text-[#A3B8AE] truncate">
+              <span className="text-[10px] text-[#94A3B0] truncate">
                 {draggingSlot !== null ? 'Drop on a player to sub off' : `Selected: ${activeSlotDef.label} #${activePlayer.number}`}
               </span>
             </div>
@@ -1251,8 +1420,8 @@ export function TacticsView({
                   onClick={() => setBenchFilter(pos)}
                   className={`px-2 py-0.5 text-[10.5px] font-medium rounded transition-colors ${
                     benchFilter === pos
-                      ? 'bg-[#22C55E] text-[#052010]'
-                      : 'bg-[#0E1A16] text-[#A3B8AE] hover:text-white border border-[#2A4A3D]'
+                      ? 'bg-[#238636] text-white'
+                      : 'bg-[#11161A] text-[#94A3B0] hover:text-white border border-[#2A343D]'
                   }`}
                 >
                   {pos === 'ALL' ? `All (${benchPlayers.length})` : pos}
@@ -1261,9 +1430,9 @@ export function TacticsView({
             </div>
           </div>
 
-          <div ref={benchListRef} className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#2A4A3D]/70">
+          <div ref={benchListRef} className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#2A343D]/70">
             {sortedBench.length === 0 ? (
-              <div className="h-full flex items-center justify-center p-6 text-center text-xs text-[#6E8A7E]">
+              <div className="h-full flex items-center justify-center p-6 text-center text-xs text-[#6A7985]">
                 {onSwapSub ? 'No bench players in this position.' : 'Substitutes are managed in your Career squad.'}
               </div>
             ) : (
@@ -1282,20 +1451,20 @@ export function TacticsView({
                       onSwapSub ? 'cursor-grab active:cursor-grabbing' : ''
                     } ${
                       isDropTarget
-                        ? 'bg-[#22C55E]/25 ring-1 ring-inset ring-[#22C55E]'
+                        ? 'bg-[#2EA043]/25 ring-1 ring-inset ring-[#2EA043]'
                         : isDraggingThis
-                          ? 'opacity-40 bg-[#1F382E]'
-                          : 'hover:bg-[#1F382E]/70'
+                          ? 'opacity-40 bg-[#202830]'
+                          : 'hover:bg-[#202830]/70'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <GripVertical className="w-3.5 h-3.5 text-[#3F6A58] shrink-0" />
+                      <GripVertical className="w-3.5 h-3.5 text-[#3B4854] shrink-0" />
                       <span
                         className="w-6 h-6 rounded-full flex items-center justify-center font-mono text-[10px] font-bold shrink-0"
                         style={{
-                          backgroundColor: bp.positionGroup === 'GK' ? squad.gkColor : '#0E1A16',
+                          backgroundColor: bp.positionGroup === 'GK' ? squad.gkColor : '#11161A',
                           color: '#FFFFFF',
-                          border: '1px solid #2A4A3D',
+                          border: '1px solid #2A343D',
                         }}
                       >
                         {bp.number}
@@ -1307,18 +1476,21 @@ export function TacticsView({
                             <button
                               onClick={() => onOpenPlayer(bp.id)}
                               title="Open player profile"
-                              className="text-[#6E8A7E] hover:text-[#4ADE80] transition-colors shrink-0"
+                              className="text-[#6A7985] hover:text-[#3FB950] transition-colors shrink-0"
                             >
                               <ExternalLink className="w-2.5 h-2.5" />
                             </button>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 text-[10px] font-mono text-[#A3B8AE] tabular-nums">
-                          <span className="text-[#D8E6DF]">{bp.positionGroup}</span>
+                        <div className="flex items-center gap-2 text-[10px] font-mono text-[#94A3B0] tabular-nums">
+                          <span className="text-[#C9D3DC]">{getPlayerPositionLabel(bp)}</span>
                           <span>{bp.defaultRole}</span>
                           <span className={fTone.text} title={`Fit for ${activeSlotDef.label} ${ROLES[activeAssignment.role].shortLabel}`}>
                             Fit {fit.score}
                           </span>
+                          {(bp.suspendedWeeks ?? 0) > 0 && (
+                            <span className="text-[#F59E0B]">Sus {bp.suspendedWeeks}w</span>
+                          )}
                           {bp.injuryWeeks > 0 && (
                             <span className="text-[#F87171]">Inj {bp.injuryWeeks}w</span>
                           )}
@@ -1327,9 +1499,25 @@ export function TacticsView({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
-                      <div className="text-right leading-tight">
-                        <div className="font-bold text-white">{bp.overall}</div>
-                        <div className={`text-[9.5px] ${bp.fitness < 72 ? 'text-[#FBBF24]' : 'text-[#4ADE80]'}`}>
+                      <div
+                        className="text-right leading-tight"
+                        title={
+                          benchRatings[bp.id]
+                            ? `If subbed into ${activeSlotDef.label}: Base ${bp.overall} → Eff ${benchRatings[bp.id].effectiveOvr}\n${benchRatings[bp.id].summary}`
+                            : `Overall ${bp.overall}`
+                        }
+                      >
+                        <div className="flex items-center justify-end gap-1 font-bold text-white">
+                          <span>{benchRatings[bp.id]?.effectiveOvr ?? bp.overall}</span>
+                          {benchRatings[bp.id] && benchRatings[bp.id].delta !== 0 && (
+                            <span className={`text-[9px] font-semibold ${deltaTextClass(benchRatings[bp.id].delta)}`}>
+                              {benchRatings[bp.id].delta > 0
+                                ? `+${benchRatings[bp.id].delta}`
+                                : benchRatings[bp.id].delta}
+                            </span>
+                          )}
+                        </div>
+                        <div className={`text-[9.5px] ${bp.fitness < 72 ? 'text-[#FBBF24]' : 'text-[#3FB950]'}`}>
                           {bp.fitness}%
                         </div>
                       </div>
@@ -1339,8 +1527,8 @@ export function TacticsView({
                           title={`Substitute ${bp.name} for ${activePlayer.name} (${activeSlotDef.label})`}
                           className={`px-2 py-1 text-[10px] font-sans font-semibold rounded border transition-colors whitespace-nowrap ${
                             isDropTarget
-                              ? 'bg-[#22C55E] border-[#22C55E] text-[#052010]'
-                              : 'bg-[#0E1A16] border-[#2A4A3D] text-[#D8E6DF] hover:border-[#22C55E] hover:text-white'
+                              ? 'bg-[#2EA043] border-[#2EA043] text-[#FFFFFF]'
+                              : 'bg-[#11161A] border-[#2A343D] text-[#C9D3DC] hover:border-[#2EA043] hover:text-white'
                           }`}
                         >
                           {isDropTarget ? 'Swap' : 'Sub'}
@@ -1359,11 +1547,11 @@ export function TacticsView({
       {ghost && (
         <div
           style={{ left: ghost.x + 12, top: ghost.y + 12 }}
-          className="fixed z-50 pointer-events-none flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-[#10201A]/95 border border-[#22C55E] shadow-xl text-xs"
+          className="fixed z-50 pointer-events-none flex items-center gap-2 px-2.5 py-1.5 rounded-[2px] bg-[#151B20]/95 border border-[#2EA043] shadow-xl text-xs"
         >
-          <span className="font-mono text-[10.5px] font-bold text-[#22C55E]">#{ghost.number}</span>
+          <span className="font-mono text-[10.5px] font-bold text-[#2EA043]">#{ghost.number}</span>
           <span className="font-medium text-white whitespace-nowrap">{ghost.name}</span>
-          <span className="font-mono text-[10px] text-[#A3B8AE]">{ghost.pos}</span>
+          <span className="font-mono text-[10px] text-[#94A3B0]">{ghost.pos}</span>
         </div>
       )}
 
@@ -1375,29 +1563,29 @@ export function TacticsView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[540px] h-full bg-[#10201A] border-l border-[#2A4A3D] flex flex-col shadow-2xl"
+            className="w-full max-w-[540px] h-full bg-[#151B20] border-l border-[#2A343D] flex flex-col shadow-md"
           >
             {/* Drawer Header */}
-            <div className="shrink-0 px-4 py-3 border-b border-[#2A4A3D] flex items-center justify-between gap-3">
+            <div className="shrink-0 px-4 py-3 border-b border-[#2A343D] flex items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-xl font-bold text-white leading-tight flex items-center gap-2">
-                  <SlidersHorizontal className="w-4 h-4 text-[#22C55E]" />
+                  <SlidersHorizontal className="w-4 h-4 text-[#2EA043]" />
                   Advanced Tactics
                 </h2>
-                <div className="text-[11px] font-mono text-[#A3B8AE]">
-                  {squad.name} · Live shape <span className="text-[#22C55E]">{dynamicShape}</span>
+                <div className="text-[11px] font-mono text-[#94A3B0]">
+                  {squad.name} · Live shape <span className="text-[#2EA043]">{dynamicShape}</span>
                 </div>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setShowAdvanced(false)}
-                  className="px-3 py-1 text-xs font-semibold bg-[#22C55E] text-[#052010] rounded hover:bg-[#4ADE80] transition-colors"
+                  className="px-3 py-1 text-xs font-semibold bg-[#238636] text-white rounded hover:bg-[#3FB950] transition-colors"
                 >
                   Done
                 </button>
                 <button
                   onClick={() => setShowAdvanced(false)}
-                  className="p-1.5 rounded border border-[#2A4A3D] text-[#A3B8AE] hover:text-white hover:border-[#3F6A58] transition-colors"
+                  className="p-1.5 rounded border border-[#2A343D] text-[#94A3B0] hover:text-white hover:border-[#3B4854] transition-colors"
                   aria-label="Close advanced tactics"
                 >
                   <X className="w-4 h-4" />
@@ -1410,8 +1598,8 @@ export function TacticsView({
               {/* Base Formation */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-semibold text-[#D8E6DF]">Base Formation</label>
-                  <span className="font-mono text-[10.5px] text-[#22C55E]">
+                  <label className="text-[11px] font-semibold text-[#C9D3DC]">Base Formation</label>
+                  <span className="font-mono text-[10.5px] text-[#2EA043]">
                     Live: {dynamicShape}
                   </span>
                 </div>
@@ -1422,10 +1610,10 @@ export function TacticsView({
                       onClick={() => handleFormationChange(f)}
                       className={`py-1.5 text-[11px] font-mono font-medium rounded border transition-colors whitespace-nowrap ${
                         tactic.formation === f && !hasCustomPositions
-                          ? 'bg-[#22C55E] border-[#22C55E] text-[#052010]'
+                          ? 'bg-[#2EA043] border-[#2EA043] text-[#FFFFFF]'
                           : tactic.formation === f
-                            ? 'bg-[#22C55E]/20 border-[#22C55E]/60 text-[#22C55E]'
-                            : 'bg-[#162922] border-[#2A4A3D] text-[#D8E6DF] hover:border-[#3F6A58]'
+                            ? 'bg-[#2EA043]/20 border-[#2EA043]/60 text-[#2EA043]'
+                            : 'bg-[#181F25] border-[#2A343D] text-[#C9D3DC] hover:border-[#3B4854]'
                       }`}
                     >
                       {FORMATION_LABELS[f]}
@@ -1436,7 +1624,7 @@ export function TacticsView({
 
               {/* Mentality */}
               <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold text-[#D8E6DF]">Mentality</label>
+                <label className="text-[11px] font-semibold text-[#C9D3DC]">Mentality</label>
                 <div className="grid grid-cols-5 gap-1.5">
                   {MENTALITIES.map((m) => (
                     <button
@@ -1444,8 +1632,8 @@ export function TacticsView({
                       onClick={() => mutate((d) => { d.mentality = m.id; })}
                       className={`px-1.5 py-1.5 text-[11px] font-medium rounded border transition-colors whitespace-nowrap ${
                         tactic.mentality === m.id
-                          ? 'bg-[#22C55E] border-[#22C55E] text-[#052010]'
-                          : 'bg-[#162922] border-[#2A4A3D] text-[#D8E6DF] hover:border-[#3F6A58]'
+                          ? 'bg-[#2EA043] border-[#2EA043] text-[#FFFFFF]'
+                          : 'bg-[#181F25] border-[#2A343D] text-[#C9D3DC] hover:border-[#3B4854]'
                       }`}
                     >
                       {m.label}
@@ -1455,7 +1643,7 @@ export function TacticsView({
               </div>
 
               {/* Team Instructions Sliders */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3 pt-3 border-t border-[#2A4A3D]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3 pt-3 border-t border-[#2A343D]">
                 <TacticSlider
                   label="Defensive line"
                   low="Deep"
@@ -1496,7 +1684,7 @@ export function TacticsView({
               </div>
 
               {/* Tactical Option Matrix */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3 pt-3 border-t border-[#2A4A3D]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3 pt-3 border-t border-[#2A343D]">
                 <OptionRow
                   label="In-possession shape"
                   options={SHAPES}
@@ -1536,18 +1724,18 @@ export function TacticsView({
               </div>
 
               {/* Defensive Marking Scheme */}
-              <div className="pt-3 border-t border-[#2A4A3D] flex items-center justify-between gap-3">
+              <div className="pt-3 border-t border-[#2A343D] flex items-center justify-between gap-3">
                 <div>
-                  <div className="text-[11px] font-semibold text-[#D8E6DF]">Defensive Marking</div>
-                  <div className="text-[10.5px] text-[#A3B8AE]">
+                  <div className="text-[11px] font-semibold text-[#C9D3DC]">Defensive Marking</div>
+                  <div className="text-[10.5px] text-[#94A3B0]">
                     Man marking assigns defenders tightly to individual attackers
                   </div>
                 </div>
-                <div className="flex items-center gap-1 p-0.5 bg-[#162922] border border-[#2A4A3D] rounded">
+                <div className="flex items-center gap-1 p-0.5 bg-[#181F25] border border-[#2A343D] rounded">
                   <button
                     onClick={() => mutate((d) => { d.manMarking = true; })}
                     className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors ${
-                      tactic.manMarking !== false ? 'bg-[#22C55E] text-[#052010]' : 'text-[#A3B8AE] hover:text-white'
+                      tactic.manMarking !== false ? 'bg-[#238636] text-white' : 'text-[#94A3B0] hover:text-white'
                     }`}
                   >
                     Man Mark
@@ -1555,7 +1743,7 @@ export function TacticsView({
                   <button
                     onClick={() => mutate((d) => { d.manMarking = false; })}
                     className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors ${
-                      tactic.manMarking === false ? 'bg-[#22C55E] text-[#052010]' : 'text-[#A3B8AE] hover:text-white'
+                      tactic.manMarking === false ? 'bg-[#238636] text-white' : 'text-[#94A3B0] hover:text-white'
                     }`}
                   >
                     Zonal
@@ -1564,11 +1752,11 @@ export function TacticsView({
               </div>
 
               {/* Selected Player Live Role Modifiers */}
-              <div className="pt-3 border-t border-[#2A4A3D] space-y-1.5">
-                <div className="text-[11px] font-semibold text-[#D8E6DF]">
+              <div className="pt-3 border-t border-[#2A343D] space-y-1.5">
+                <div className="text-[11px] font-semibold text-[#C9D3DC]">
                   Role Modifiers · #{activePlayer.number} {activePlayer.name} ({activeRole.label})
                 </div>
-                <div className="grid grid-cols-4 gap-2 font-mono text-[10.5px] tabular-nums bg-[#162922] border border-[#2A4A3D] rounded-lg p-2.5">
+                <div className="grid grid-cols-4 gap-2 font-mono text-[10.5px] tabular-nums bg-[#181F25] border border-[#2A343D] rounded-[3px] p-2.5">
                   <ModStat label="Vert." val={`${activeRole.verticalOffset >= 0 ? `+${activeRole.verticalOffset}` : activeRole.verticalOffset}m`} />
                   <ModStat label="Width" val={`${activeRole.widthOffset >= 0 ? `+${activeRole.widthOffset}` : activeRole.widthOffset}m`} />
                   <ModStat label="Press" val={`${activeRole.pressMultiplier.toFixed(2)}×`} />
@@ -1592,30 +1780,30 @@ export function TacticsView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[460px] bg-[#10201A] border border-[#2A4A3D] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
+            className="w-full max-w-[460px] bg-[#151B20] border border-[#2A343D] rounded-[3px] shadow-md overflow-hidden flex flex-col max-h-[80vh]"
           >
-            <div className="shrink-0 px-4 py-3 border-b border-[#2A4A3D] flex items-center justify-between gap-3">
+            <div className="shrink-0 px-4 py-3 border-b border-[#2A343D] flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Bookmark className="w-4 h-4 text-[#22C55E]" />
+                <Bookmark className="w-4 h-4 text-[#2EA043]" />
                 <h2 className="font-display text-xl font-bold text-white leading-none">Saved Tactics</h2>
               </div>
               <button
                 onClick={() => setShowSavedTactics(false)}
-                className="p-1.5 rounded border border-[#2A4A3D] text-[#A3B8AE] hover:text-white hover:border-[#3F6A58] transition-colors"
+                className="p-1.5 rounded border border-[#2A343D] text-[#94A3B0] hover:text-white hover:border-[#3B4854] transition-colors"
                 aria-label="Close saved tactics"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="shrink-0 px-4 py-3 border-b border-[#2A4A3D] bg-[#162922]/60 flex items-center gap-2">
+            <div className="shrink-0 px-4 py-3 border-b border-[#2A343D] bg-[#181F25]/60 flex items-center gap-2">
               <input
                 type="text"
                 value={tacticSaveName}
                 onChange={(e) => setTacticSaveName(e.target.value)}
                 maxLength={36}
                 placeholder="Name this tactic..."
-                className="flex-1 min-w-0 bg-[#0E1A16] border border-[#2A4A3D] rounded-md px-3 py-1.5 text-xs text-white placeholder:text-[#6E8A7E] focus:outline-none focus:border-[#22C55E]"
+                className="flex-1 min-w-0 bg-[#11161A] border border-[#2A343D] rounded-[2px] px-3 py-1.5 text-xs text-white placeholder:text-[#6A7985] focus:outline-none focus:border-[#2EA043]"
               />
               <button
                 onClick={() => {
@@ -1625,7 +1813,7 @@ export function TacticsView({
                   setSavedTactics(updated);
                   setFeedback(`Saved tactic "${trimmed}".`);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#22C55E] text-[#052010] rounded-md hover:bg-[#4ADE80] transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#238636] text-white rounded-[2px] hover:bg-[#3FB950] transition-colors whitespace-nowrap shrink-0"
               >
                 <Save className="w-3.5 h-3.5" />
                 Save
@@ -1634,18 +1822,18 @@ export function TacticsView({
 
             <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
               {savedTactics.length === 0 ? (
-                <div className="py-8 text-center text-xs text-[#6E8A7E]">
+                <div className="py-8 text-center text-xs text-[#6A7985]">
                   No saved tactics yet. Name your current setup above and click Save.
                 </div>
               ) : (
                 savedTactics.map((st) => (
                   <div
                     key={st.id}
-                    className="bg-[#162922] border border-[#2A4A3D] rounded-lg px-3 py-2 flex items-center justify-between gap-3"
+                    className="bg-[#181F25] border border-[#2A343D] rounded-[3px] px-3 py-2 flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-semibold text-white truncate">{st.name}</div>
-                      <div className="text-[10px] font-mono text-[#A3B8AE] truncate">
+                      <div className="text-[10px] font-mono text-[#94A3B0] truncate">
                         {st.shape} · {st.tactic.mentality.replace('_', ' ')} · {st.tactic.manMarking !== false ? 'Man Mark' : 'Zonal'}
                       </div>
                     </div>
@@ -1661,15 +1849,15 @@ export function TacticsView({
                           setFeedback(`Loaded tactic "${st.name}".`);
                           setShowSavedTactics(false);
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-[#0E1A16] border border-[#2A4A3D] text-white rounded hover:border-[#22C55E] transition-colors"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-[#11161A] border border-[#2A343D] text-white rounded hover:border-[#2EA043] transition-colors"
                       >
-                        <Play className="w-2.5 h-2.5 text-[#22C55E]" />
+                        <Play className="w-2.5 h-2.5 text-[#2EA043]" />
                         Load
                       </button>
                       <button
                         onClick={() => setSavedTactics(deleteSavedTactic(st.id))}
                         title="Delete saved tactic"
-                        className="p-1.5 bg-[#0E1A16] border border-[#2A4A3D] text-[#A3B8AE] rounded hover:border-[#EF4444] hover:text-[#FCA5A5] transition-colors"
+                        className="p-1.5 bg-[#11161A] border border-[#2A343D] text-[#94A3B0] rounded hover:border-[#EF4444] hover:text-[#FCA5A5] transition-colors"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -1688,7 +1876,7 @@ export function TacticsView({
 function ModStat({ label, val }: { label: string; val: string }) {
   return (
     <div className="flex flex-col">
-      <span className="text-[9.5px] text-[#6E8A7E] font-sans">{label}</span>
+      <span className="text-[9.5px] text-[#6A7985] font-sans">{label}</span>
       <span className="text-white font-semibold">{val}</span>
     </div>
   );
@@ -1707,7 +1895,7 @@ function OptionRow<T extends string>({
 }) {
   return (
     <div className="space-y-1">
-      <label className="text-[11px] font-medium text-[#D8E6DF]">{label}</label>
+      <label className="text-[11px] font-medium text-[#C9D3DC]">{label}</label>
       <div className="flex flex-wrap gap-1">
         {options.map((opt) => (
           <button
@@ -1715,8 +1903,8 @@ function OptionRow<T extends string>({
             onClick={() => onChange(opt.id)}
             className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors whitespace-nowrap ${
               value === opt.id
-                ? 'bg-[#22C55E] border-[#22C55E] text-[#052010]'
-                : 'bg-[#162922] border-[#2A4A3D] text-[#D8E6DF] hover:border-[#3F6A58]'
+                ? 'bg-[#2EA043] border-[#2EA043] text-[#FFFFFF]'
+                : 'bg-[#181F25] border-[#2A343D] text-[#C9D3DC] hover:border-[#3B4854]'
             }`}
           >
             {opt.label}
@@ -1743,8 +1931,8 @@ function TacticSlider({
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-[11px]">
-        <span className="font-medium text-[#ECF4F0]">{label}</span>
-        <span className="font-mono text-[#22C55E] tabular-nums">{value}</span>
+        <span className="font-medium text-[#E6ECF1]">{label}</span>
+        <span className="font-mono text-[#2EA043] tabular-nums">{value}</span>
       </div>
       <input
         type="range"
@@ -1753,9 +1941,9 @@ function TacticSlider({
         step={1}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full h-1.5 bg-[#162922] rounded-lg appearance-none cursor-pointer accent-[#22C55E]"
+        className="w-full h-1.5 bg-[#181F25] rounded-[3px] appearance-none cursor-pointer accent-[#2EA043]"
       />
-      <div className="flex justify-between text-[10px] text-[#6E8A7E]">
+      <div className="flex justify-between text-[10px] text-[#6A7985]">
         <span>{low}</span>
         <span>{high}</span>
       </div>

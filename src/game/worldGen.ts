@@ -11,7 +11,7 @@ import type {
   RoleId,
   Squad,
 } from '../engine/types.ts';
-import type { Club, LeagueFixture, ManagedPlayer, TransferListing } from './types.ts';
+import type { Club, DomesticCupState, LeagueFixture, ManagedPlayer, Tier2Club, TransferListing } from './types.ts';
 
 const FIRST_NAMES = [
   'Lucas', 'Mateo', 'Liam', 'Noah', 'Soren', 'Kieran', 'Hugo', 'Tariq', 'Elias', 'Rafael',
@@ -81,7 +81,7 @@ export const CLUB_BLUEPRINTS: ClubBlueprint[] = [
     capacity: 46000,
     primaryColor: '#2563EB',
     secondaryColor: '#1E3A8A',
-    gkColor: '#22C55E',
+    gkColor: '#2EA043',
     baseRating: 63,
     reputation: 80,
     budget: 32000000,
@@ -188,9 +188,9 @@ export const CLUB_BLUEPRINTS: ClubBlueprint[] = [
     city: 'Silverstone',
     stadium: 'Grandstand Ground',
     capacity: 33000,
-    primaryColor: '#ECF4F0',
-    secondaryColor: '#3F6A58',
-    gkColor: '#22C55E',
+    primaryColor: '#E6ECF1',
+    secondaryColor: '#3B4854',
+    gkColor: '#2EA043',
     baseRating: 58,
     reputation: 64,
     budget: 16000000,
@@ -224,7 +224,7 @@ export const CLUB_BLUEPRINTS: ClubBlueprint[] = [
     city: 'Blackheath',
     stadium: 'Heathgate Park',
     capacity: 26000,
-    primaryColor: '#3F6A58',
+    primaryColor: '#3B4854',
     secondaryColor: '#1E293B',
     gkColor: '#F59E0B',
     baseRating: 54,
@@ -244,7 +244,7 @@ export const CLUB_BLUEPRINTS: ClubBlueprint[] = [
     capacity: 40000,
     primaryColor: '#EC4899',
     secondaryColor: '#831843',
-    gkColor: '#22C55E',
+    gkColor: '#2EA043',
     baseRating: 61,
     reputation: 74,
     budget: 23000000,
@@ -320,57 +320,203 @@ export function computePlayerOverall(attrs: PlayerAttributes, group: PositionGro
   );
 }
 
-export function estimatePlayerValue(overall: number, age: number): number {
-  const qualityFactor = Math.pow(Math.max(1, overall - 38), 2.15) * 28000;
-  const ageFactor = age <= 21 ? 1.32 : age <= 25 ? 1.18 : age <= 28 ? 1.0 : age <= 31 ? 0.68 : 0.36;
-  return Math.max(400000, Math.round((qualityFactor * ageFactor) / 50000) * 50000);
+export function estimatePlayerValue(overall: number, age: number, potential?: number): number {
+  // Calibrated to league budgets (€10.5M–€38M):
+  // 55 OVR ~ €0.7M–€1.1M | 62 OVR ~ €2.1M–€3.2M | 69 OVR ~ €6.2M–€8.6M | 75 OVR ~ €12.5M–€17M | 82 OVR ~ €28M–€38M
+  const base = Math.pow(Math.max(1, overall - 45), 2.18) * 6500;
+  const ageFactor =
+    age <= 20 ? 1.24 : age <= 24 ? 1.13 : age <= 27 ? 1.0 : age <= 30 ? 0.72 : age <= 32 ? 0.45 : 0.25;
+  const potBonus =
+    potential && potential > overall ? 1 + Math.min(0.24, (potential - overall) * 0.015) : 1;
+  return Math.max(250000, Math.round((base * ageFactor * potBonus) / 50000) * 50000);
 }
 
 export function estimatePlayerWage(overall: number, age: number): number {
-  const base = Math.pow(Math.max(1, overall - 36), 1.9) * 145;
-  const expMod = age >= 26 && age <= 31 ? 1.12 : age <= 20 ? 0.65 : 0.92;
-  return Math.max(4000, Math.round((base * expMod) / 500) * 500);
+  // Balanced for 22-player squads: 55 OVR ~ €8K/w | 62 OVR ~ €18K/w | 69 OVR ~ €32K/w | 75 OVR ~ €48K/w
+  const base = Math.pow(Math.max(1, overall - 42), 1.85) * 72;
+  const expMod = age >= 26 && age <= 31 ? 1.12 : age <= 20 ? 0.62 : 0.92;
+  return Math.max(2500, Math.round((base * expMod) / 500) * 500);
 }
 
-function makeAttrsForPosition(rng: SeededRNG, group: PositionGroup, rating: number): PlayerAttributes {
-  const n = (bonus = 0) => Math.round(clamp(rating + bonus + rng.range(-6, 6), 25, 94));
+function stableBit(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return Math.abs(h) % 2;
+}
+
+export function derivePreferredPosition(group: PositionGroup, role: RoleId, id: string): string {
+  const side = stableBit(id) === 0 ? 'L' : 'R';
+  switch (role) {
+    case 'GK':
+    case 'SK':
+      return 'GK';
+    case 'CD':
+    case 'BPD':
+    case 'STOPPER':
+    case 'COVER':
+      return 'CB';
+    case 'FB':
+      return `${side}B`;
+    case 'WB':
+      return `${side}WB`;
+    case 'DM':
+      return 'DM';
+    case 'DLP':
+      return 'LDM';
+    case 'CM':
+    case 'BBM':
+      return 'CM';
+    case 'MEZ':
+      return `${side}CM`;
+    case 'AM':
+      return 'CAM';
+    case 'W':
+    case 'IW':
+    case 'IF':
+      return `${side}W`;
+    case 'TF':
+    case 'P':
+    case 'F9':
+      return 'ST';
+    default:
+      if (group === 'GK') return 'GK';
+      if (group === 'DEF') return 'CB';
+      if (group === 'MID') return 'CM';
+      return 'ST';
+  }
+}
+
+export function makeAttrsForPosition(
+  rng: SeededRNG,
+  group: PositionGroup,
+  rating: number,
+  role?: RoleId
+): PlayerAttributes {
+  const r = role ?? defaultRoleForGroup(group);
+  // Distinct per-attribute variance so players in the same role never share flat identical stats
+  const v = (bonus = 0, spread = 10) =>
+    Math.round(clamp(rating + bonus + rng.range(-spread, spread), 20, 95));
+
+  // Archetype bias per player (0 = speedy/agile, 1 = physical/strong, 2 = technical/brain)
+  const arch = rng.int(0, 2);
+  const paceArch = arch === 0 ? 7 : arch === 1 ? -5 : 1;
+  const strArch = arch === 1 ? 8 : arch === 0 ? -6 : 0;
+  const techArch = arch === 2 ? 7 : arch === 0 ? 2 : -4;
+  const workArch = arch === 1 ? 4 : rng.int(-5, 6);
+
   if (group === 'GK') {
+    const isSweeper = r === 'SK';
     return {
-      passing: n(-12), technique: n(-14), dribbling: n(-20), finishing: n(-26), longShots: n(-26),
-      crossing: n(-24), heading: n(-12), tackling: n(-18), freeKick: n(-14), penaltyTaking: n(-18),
-      decisions: n(0), composure: n(2), vision: n(-6), anticipation: n(4), positioning: n(4),
-      offTheBall: n(-16), workRate: n(-4), aggression: n(-8), pace: n(-12), acceleration: n(-10),
-      agility: n(0), balance: n(-2), stamina: n(-8), strength: n(0),
-      reflexes: n(7), handling: n(5), oneOnOnes: n(4), aerialReach: n(5), commandOfArea: n(4), kicking: n(4),
+      passing: v(isSweeper ? 4 : -14, 9), technique: v(isSweeper ? -4 : -18, 9), dribbling: v(-22, 8),
+      finishing: v(-34, 7), longShots: v(-32, 7), crossing: v(-28, 7), heading: v(-14, 10),
+      tackling: v(-26, 8), freeKick: v(-24, 9), penaltyTaking: v(-26, 9),
+      decisions: v(2, 9), composure: v(isSweeper ? 6 : 1, 9), vision: v(isSweeper ? -2 : -14, 9),
+      anticipation: v(5, 8), positioning: v(5, 8), offTheBall: v(-28, 8), workRate: v(-6, 10), aggression: v(-10, 11),
+      pace: v(-16 + paceArch * 0.5, 9), acceleration: v(-13 + paceArch * 0.5, 9), agility: v(2, 10),
+      balance: v(-2, 9), stamina: v(-12, 9), strength: v(2 + strArch * 0.7, 9),
+      reflexes: v(8, 7), handling: v(6, 7), oneOnOnes: v(5, 8),
+      aerialReach: v(isSweeper ? 2 : 7, 8), commandOfArea: v(5, 8), kicking: v(isSweeper ? 9 : 2, 8),
     };
   }
+
   if (group === 'DEF') {
+    const isWide = r === 'FB' || r === 'WB';
+    const isBPD = r === 'BPD';
     return {
-      passing: n(-2), technique: n(-4), dribbling: n(-6), finishing: n(-16), longShots: n(-10),
-      crossing: n(-2), heading: n(6), tackling: n(8), freeKick: n(-10), penaltyTaking: n(-10),
-      decisions: n(2), composure: n(1), vision: n(-4), anticipation: n(5), positioning: n(6),
-      offTheBall: n(-6), workRate: n(3), aggression: n(5), pace: n(0), acceleration: n(0),
-      agility: n(-2), balance: n(2), stamina: n(4), strength: n(6),
-      reflexes: n(-26), handling: n(-26), oneOnOnes: n(-26), aerialReach: n(-24), commandOfArea: n(-26), kicking: n(-18),
+      passing: v(isBPD ? 10 : isWide ? 4 : -4 + techArch * 0.5, 9),
+      technique: v(isBPD ? 4 : isWide ? 2 : -9 + techArch * 0.5, 9),
+      dribbling: v(isWide ? 3 : -12, 10),
+      finishing: v(isWide ? -16 : -26, 9),
+      longShots: v(isWide ? -12 : -20, 10),
+      crossing: v(isWide ? 9 : -18, 9),
+      heading: v(isWide ? -6 : 9 + strArch * 0.5, 8),
+      tackling: v(isWide ? 3 : 9, 7),
+      freeKick: v(-14 + techArch * 0.4, 11),
+      penaltyTaking: v(-15, 11),
+      decisions: v(2, 8),
+      composure: v(isBPD ? 9 : 1, 9),
+      vision: v(isBPD ? 6 : isWide ? -2 : -10, 9),
+      anticipation: v(5, 8),
+      positioning: v(isWide ? 2 : 7, 7),
+      offTheBall: v(isWide ? 1 : -16, 10),
+      workRate: v((isWide ? 7 : 1) + workArch, 9),
+      aggression: v(isWide ? 0 : 6 + strArch * 0.6, 11),
+      pace: v((isWide ? 9 : -2) + paceArch, 9),
+      acceleration: v((isWide ? 10 : -4) + paceArch, 9),
+      agility: v((isWide ? 5 : -6) + paceArch * 0.6, 9),
+      balance: v(2 + strArch * 0.4, 9),
+      stamina: v((isWide ? 9 : 1) + workArch * 0.5, 8),
+      strength: v((isWide ? -5 : 9) + strArch, 9),
+      reflexes: v(-34, 6), handling: v(-35, 6), oneOnOnes: v(-35, 6),
+      aerialReach: v(-31, 7), commandOfArea: v(-34, 6), kicking: v(-24, 8),
     };
   }
+
   if (group === 'MID') {
+    const isDM = r === 'DM' || r === 'DLP';
+    const isAM = r === 'AM' || r === 'MEZ';
+    const isBox = r === 'BBM';
     return {
-      passing: n(7), technique: n(6), dribbling: n(3), finishing: n(-4), longShots: n(2),
-      crossing: n(0), heading: n(-4), tackling: n(0), freeKick: n(1), penaltyTaking: n(-2),
-      decisions: n(6), composure: n(5), vision: n(6), anticipation: n(3), positioning: n(3),
-      offTheBall: n(2), workRate: n(5), aggression: n(0), pace: n(0), acceleration: n(0),
-      agility: n(3), balance: n(2), stamina: n(6), strength: n(-2),
-      reflexes: n(-26), handling: n(-26), oneOnOnes: n(-26), aerialReach: n(-26), commandOfArea: n(-26), kicking: n(-14),
+      passing: v((r === 'DLP' ? 12 : 7) + techArch * 0.6, 7),
+      technique: v((isAM ? 10 : 6) + techArch * 0.7, 8),
+      dribbling: v((isAM ? 9 : isDM ? -2 : 3) + techArch * 0.5, 9),
+      finishing: v(isAM ? 2 : isDM ? -16 : -6, 10),
+      longShots: v(isAM ? 5 : isDM ? -4 : 1, 10),
+      crossing: v(isAM ? 1 : -9, 10),
+      heading: v((isDM ? 2 : -10) + strArch * 0.6, 11),
+      tackling: v(isDM ? 9 : isAM ? -10 : isBox ? 3 : 0, 9),
+      freeKick: v(-1 + techArch * 0.6, 12),
+      penaltyTaking: v(-4, 12),
+      decisions: v(6, 7),
+      composure: v(5 + techArch * 0.4, 8),
+      vision: v((r === 'DLP' || isAM ? 11 : 5) + techArch * 0.5, 8),
+      anticipation: v(isDM ? 7 : 3, 8),
+      positioning: v(isDM ? 8 : isAM ? -4 : 2, 8),
+      offTheBall: v(isAM ? 8 : isDM ? -6 : 2, 9),
+      workRate: v((isBox ? 11 : isDM ? 8 : 2) + workArch, 9),
+      aggression: v((isDM ? 7 : -6) + strArch * 0.6, 11),
+      pace: v((isAM ? 3 : -2) + paceArch, 10),
+      acceleration: v((isAM ? 5 : -1) + paceArch, 10),
+      agility: v((isAM ? 8 : 2) + paceArch * 0.6, 9),
+      balance: v(2, 9),
+      stamina: v((isBox ? 11 : 5) + workArch * 0.5, 9),
+      strength: v((isDM ? 5 : -6) + strArch, 10),
+      reflexes: v(-35, 6), handling: v(-35, 6), oneOnOnes: v(-35, 6),
+      aerialReach: v(-32, 7), commandOfArea: v(-35, 6), kicking: v(-22, 8),
     };
   }
+
+  // FWD
+  const isWinger = r === 'W' || r === 'IW' || r === 'IF';
+  const isTarget = r === 'TF';
+  const isFalse9 = r === 'F9';
   return {
-    passing: n(-2), technique: n(4), dribbling: n(6), finishing: n(8), longShots: n(3),
-    crossing: n(2), heading: n(0), tackling: n(-14), freeKick: n(-2), penaltyTaking: n(3),
-    decisions: n(2), composure: n(4), vision: n(1), anticipation: n(4), positioning: n(-6),
-    offTheBall: n(7), workRate: n(1), aggression: n(-2), pace: n(6), acceleration: n(6),
-    agility: n(5), balance: n(2), stamina: n(2), strength: n(0),
-    reflexes: n(-26), handling: n(-26), oneOnOnes: n(-26), aerialReach: n(-26), commandOfArea: n(-26), kicking: n(-16),
+    passing: v(isFalse9 ? 8 : isWinger ? 2 : -8 + techArch * 0.5, 9),
+    technique: v((isFalse9 || isWinger ? 7 : 2) + techArch * 0.6, 9),
+    dribbling: v((isWinger ? 10 : isTarget ? -8 : 5) + paceArch * 0.3, 8),
+    finishing: v(isWinger ? 1 : 10, 7),
+    longShots: v(isWinger ? 0 : 1, 10),
+    crossing: v(isWinger ? 10 : -14, 10),
+    heading: v((isTarget ? 15 : isWinger ? -12 : -1) + strArch * 0.6, 10),
+    tackling: v(-22, 9),
+    freeKick: v(-3 + techArch * 0.6, 12),
+    penaltyTaking: v(isTarget || r === 'P' ? 5 : -2, 11),
+    decisions: v(isFalse9 ? 7 : 1, 8),
+    composure: v(isWinger ? 1 : 6, 8),
+    vision: v(isFalse9 ? 9 : isWinger ? 2 : -5, 9),
+    anticipation: v(5, 8),
+    positioning: v(-16, 10),
+    offTheBall: v(8, 7),
+    workRate: v((isWinger ? 4 : -1) + workArch, 10),
+    aggression: v((isTarget ? 8 : -6) + strArch * 0.5, 11),
+    pace: v((isWinger ? 12 : isTarget ? -8 : 4) + paceArch, 9),
+    acceleration: v((isWinger ? 13 : isTarget ? -10 : 5) + paceArch, 9),
+    agility: v((isWinger ? 10 : isTarget ? -10 : 4) + paceArch * 0.5, 9),
+    balance: v(isTarget ? 6 : 2, 9),
+    stamina: v((isWinger ? 6 : -1) + workArch * 0.4, 9),
+    strength: v((isTarget ? 15 : isWinger ? -8 : -1) + strArch, 9),
+    reflexes: v(-35, 6), handling: v(-35, 6), oneOnOnes: v(-35, 6),
+    aerialReach: v(-32, 7), commandOfArea: v(-35, 6), kicking: v(-24, 8),
   };
 }
 
@@ -398,10 +544,11 @@ export function createManagedPlayer(
   overrides?: Partial<ManagedPlayer> & { baseProfile?: PlayerProfile }
 ): ManagedPlayer {
   const age = overrides?.age ?? rng.int(19, 32);
-  const attrs = overrides?.baseProfile ? { ...overrides.baseProfile.attrs } : makeAttrsForPosition(rng, group, baseRating);
+  const role = overrides?.baseProfile?.defaultRole ?? overrides?.defaultRole ?? defaultRoleForGroup(group);
+  const attrs = overrides?.baseProfile ? { ...overrides.baseProfile.attrs } : makeAttrsForPosition(rng, group, baseRating, role);
   const ovr = computePlayerOverall(attrs, group);
   const potential = clamp(ovr + (age <= 22 ? rng.int(6, 15) : age <= 26 ? rng.int(2, 7) : rng.int(0, 2)), ovr, 94);
-  const value = estimatePlayerValue(ovr, age);
+  const value = estimatePlayerValue(ovr, age, potential);
   const wagePerWeek = estimatePlayerWage(ovr, age);
   return {
     id,
@@ -410,7 +557,8 @@ export function createManagedPlayer(
     age,
     nationality: overrides?.nationality ?? NATIONALITIES[rng.int(0, NATIONALITIES.length - 1)],
     positionGroup: group,
-    defaultRole: overrides?.baseProfile?.defaultRole ?? overrides?.defaultRole ?? defaultRoleForGroup(group),
+    defaultRole: role,
+    preferredPosition: overrides?.preferredPosition ?? derivePreferredPosition(group, role, id),
     attrs,
     overall: ovr,
     potential,
@@ -424,6 +572,9 @@ export function createManagedPlayer(
     appearances: 0,
     seasonGoals: 0,
     seasonCleanSheets: 0,
+    yellowCards: 0,
+    redCards: 0,
+    suspendedWeeks: 0,
     isStarter,
     starterSlot,
   };
@@ -477,18 +628,32 @@ export function generateClubs(seed: number): { clubs: Record<string, Club>; club
       }
     }
 
-    // Add 5 quality bench players per club (16 total)
-    const benchGroups: PositionGroup[] = ['GK', 'DEF', 'MID', 'MID', 'FWD'];
-    for (let b = 0; b < benchGroups.length; b++) {
+    // Add 11 depth/bench players per club (22 total — proper rotation for league, cup, injuries & suspensions)
+    const benchSpecs: Array<{ group: PositionGroup; role: RoleId; pos: string }> = [
+      { group: 'GK',  role: 'GK',  pos: 'GK' },
+      { group: 'DEF', role: 'FB',  pos: 'LB' },
+      { group: 'DEF', role: 'CD',  pos: 'CB' },
+      { group: 'DEF', role: 'BPD', pos: 'CB' },
+      { group: 'DEF', role: 'WB',  pos: 'RB' },
+      { group: 'MID', role: 'DM',  pos: 'DM' },
+      { group: 'MID', role: 'CM',  pos: 'CM' },
+      { group: 'MID', role: 'BBM', pos: 'CM' },
+      { group: 'MID', role: 'AM',  pos: 'CAM' },
+      { group: 'FWD', role: 'W',   pos: 'LW' },
+      { group: 'FWD', role: 'P',   pos: 'ST' },
+    ];
+    for (let b = 0; b < benchSpecs.length; b++) {
+      const spec = benchSpecs[b];
       players.push(
         createManagedPlayer(
           rng,
           `${bp.id}-b${b + 1}`,
           12 + b,
-          benchGroups[b],
-          bp.baseRating - rng.int(2, 7),
+          spec.group,
+          bp.baseRating - rng.int(2, 8),
           false,
-          -1
+          -1,
+          { defaultRole: spec.role, preferredPosition: spec.pos }
         )
       );
     }
@@ -682,3 +847,68 @@ export function generateTransferMarket(
 
   return listings.sort((a, b) => b.player.overall - a.player.overall);
 }
+
+const TIER2_BLUEPRINTS: Array<Omit<Tier2Club, 'played' | 'won' | 'drawn' | 'lost' | 'gf' | 'ga' | 'pts'>> = [
+  { id: 't2-portsmouth-bay', name: 'Portsmouth Bay', shortName: 'PMB', city: 'Portsmouth', stadium: 'Harbor Lane', capacity: 21000, primaryColor: '#1D4ED8', secondaryColor: '#1E3A8A', gkColor: '#F59E0B', reputation: 51 },
+  { id: 't2-harrowgate-town', name: 'Harrowgate Town', shortName: 'HGT', city: 'Harrowgate', stadium: 'Spa Field', capacity: 16500, primaryColor: '#0F766E', secondaryColor: '#134E4A', gkColor: '#FBBF24', reputation: 49 },
+  { id: 't2-oakridge-city', name: 'Oakridge City', shortName: 'OKC', city: 'Oakridge', stadium: 'Timber Park', capacity: 19000, primaryColor: '#991B1B', secondaryColor: '#450A0A', gkColor: '#38BDF8', reputation: 50 },
+  { id: 't2-brampton-rovers', name: 'Brampton Rovers', shortName: 'BRR', city: 'Brampton', stadium: 'Highfield Ground', capacity: 17200, primaryColor: '#3F6212', secondaryColor: '#1A2E05', gkColor: '#FB923C', reputation: 48 },
+  { id: 't2-eastford-athletic', name: 'Eastford Athletic', shortName: 'EFA', city: 'Eastford', stadium: 'Bridge End', capacity: 18400, primaryColor: '#6D28D9', secondaryColor: '#3B0764', gkColor: '#2EA043', reputation: 49 },
+  { id: 't2-alderley-fc', name: 'Alderley FC', shortName: 'ALD', city: 'Alderley', stadium: 'Edge Meadow', capacity: 15000, primaryColor: '#B45309', secondaryColor: '#451A03', gkColor: '#60A5FA', reputation: 46 },
+  { id: 't2-wexford-united', name: 'Wexford United', shortName: 'WXU', city: 'Wexford', stadium: 'Quay Park', capacity: 16800, primaryColor: '#334155', secondaryColor: '#0F172A', gkColor: '#FACC15', reputation: 47 },
+  { id: 't2-corby-albion', name: 'Corby Albion', shortName: 'CBA', city: 'Corby', stadium: 'Steelworks Road', capacity: 14500, primaryColor: '#BE123C', secondaryColor: '#4C0519', gkColor: '#34D399', reputation: 45 },
+];
+
+export function generateTier2Clubs(): Tier2Club[] {
+  return TIER2_BLUEPRINTS.map((b) => ({
+    ...b,
+    played: 0,
+    won: 0,
+    drawn: 0,
+    lost: 0,
+    gf: 0,
+    ga: 0,
+    pts: 0,
+  }));
+}
+
+export function generateDomesticCup(
+  clubs: Record<string, Club>,
+  clubOrder: string[],
+  season: number,
+  seed: number
+): DomesticCupState {
+  const rng = new SeededRNG(seed + season * 419 + 19);
+  const byRep = [...clubOrder].sort((a, b) => (clubs[b]?.reputation ?? 50) - (clubs[a]?.reputation ?? 50));
+  // Top 4 clubs by reputation receive a bye to Quarter-Finals; bottom 8 play R1 in Week 5
+  const r1Pool = byRep.slice(4);
+  for (let i = r1Pool.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    const tmp = r1Pool[i];
+    r1Pool[i] = r1Pool[j];
+    r1Pool[j] = tmp;
+  }
+
+  const fixtures: DomesticCupState['fixtures'] = [];
+  for (let i = 0; i + 1 < r1Pool.length; i += 2) {
+    const h = clubs[r1Pool[i]];
+    const a = clubs[r1Pool[i + 1]];
+    if (!h || !a) continue;
+    fixtures.push({
+      id: `cup-s${season}-r1-${i / 2 + 1}`,
+      season,
+      round: 'R1',
+      week: 5,
+      homeClubId: h.id,
+      awayClubId: a.id,
+      homeName: h.name,
+      awayName: a.name,
+      played: false,
+      homeGoals: 0,
+      awayGoals: 0,
+    });
+  }
+
+  return { season, fixtures };
+}
+

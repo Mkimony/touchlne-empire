@@ -33,7 +33,7 @@ export function ClubLogo({
   className = '',
   style,
 }: ClubLogoProps) {
-  const fg = isLightColor(primaryColor) ? '#0E1A16' : '#FFFFFF';
+  const fg = isLightColor(primaryColor) ? '#11161A' : '#FFFFFF';
   const accent = isLightColor(primaryColor) ? secondaryColor : '#FFFFFF';
   const stroke = isLightColor(primaryColor) ? '#0F172A' : 'rgba(255,255,255,0.85)';
   const label = shortName.slice(0, 3).toUpperCase();
@@ -317,7 +317,7 @@ export function ClubLogo({
                 x="23.5"
                 y="29.5"
                 textAnchor="middle"
-                fill="#0E1A16"
+                fill="#11161A"
                 fontSize="7.2"
                 fontWeight="800"
                 fontFamily="Barlow Condensed, sans-serif"
@@ -444,7 +444,7 @@ export function ClubLogo({
                 x="20"
                 y="29.8"
                 textAnchor="middle"
-                fill="#0E1A16"
+                fill="#11161A"
                 fontSize="7.2"
                 fontWeight="800"
                 fontFamily="Barlow Condensed, sans-serif"

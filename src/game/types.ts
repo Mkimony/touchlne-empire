@@ -37,6 +37,63 @@ export interface ManagedPlayer {
   scoutedPct?: number; // 0..100 scouting reveal of true potential
   youthApps?: number;
   youthGoals?: number;
+  // Unified specific position label & discipline/loan fields
+  preferredPosition?: string;
+  yellowCards?: number;
+  redCards?: number;
+  suspendedWeeks?: number;
+  loanOutClubName?: string;
+  loanWeeks?: number;
+  promisedRole?: SquadRole;
+  contractRefusedWeeks?: number;
+}
+
+export type SquadRole = 'star' | 'first_team' | 'rotation' | 'squad' | 'youth';
+
+export type StaffRole = 'assistant' | 'coach' | 'scout' | 'physio';
+
+export interface StaffMember {
+  id: string;
+  role: StaffRole;
+  name: string;
+  nationality: string;
+  age: number;
+  rating: number; // 1..20 FM-style staff ability
+  wagePerWeek: number;
+  hireFee: number;
+  specialty: string;
+}
+
+export interface ContractDemand {
+  playerId: string;
+  desiredWage: number;
+  desiredBonus: number;
+  desiredYears: 1 | 2 | 3 | 4;
+  desiredRole: SquadRole;
+  minAcceptableWage: number;
+  minAcceptableRole: SquadRole;
+  willingToSign: boolean;
+  refusalReason?: string;
+}
+
+export interface ContractOffer {
+  wagePerWeek: number;
+  signingBonus: number;
+  years: 1 | 2 | 3 | 4;
+  role: SquadRole;
+}
+
+export interface ContractNegotiationResult {
+  state: CareerState;
+  outcome: 'accepted' | 'counter' | 'rejected' | 'error';
+  message: string;
+  counterOffer?: {
+    wagePerWeek: number;
+    signingBonus: number;
+    years: 1 | 2 | 3 | 4;
+    role: SquadRole;
+  };
+  error?: string;
 }
 
 export type TicketPriceTier = 'budget' | 'standard' | 'premium';
@@ -70,6 +127,7 @@ export interface Club {
   boardTargetRank: number;
   players: ManagedPlayer[];
   tactic: TeamTactic;
+  staff?: StaffMember[];
   honours?: ClubHistoricalHonour[];
 }
 
@@ -158,14 +216,71 @@ export type FinanceCategory =
   | 'TV Rights'
   | 'Sponsorship'
   | 'Merchandise'
+  | 'Transfer In'
+  | 'Transfer Out'
   | 'Wages'
   | 'Facilities'
   | 'Staff & Academy'
-  | 'Transfer In'
-  | 'Transfer Out'
   | 'Contract'
   | 'Prize Money'
+  | 'Competition Entry'
   | 'Board Grant';
+
+export type InboxCategory = 'bid' | 'commercial' | 'competition' | 'squad' | 'match';
+
+export type TransferBidStatus = 'pending' | 'accepted' | 'rejected' | 'expired' | 'withdrawn';
+
+export interface TransferBid {
+  id: string;
+  season: number;
+  week: number;
+  expiresWeek: number;
+  buyerClubId: string;
+  buyerClubName: string;
+  playerId: string;
+  playerName: string;
+  playerOverall: number;
+  playerPosition: string;
+  offerFee: number;
+  playerValueAtBid: number;
+  maxBuyerFee: number;
+  status: TransferBidStatus;
+  roundsLeft: number;
+}
+
+export type SponsorSlot = 'front_of_shirt' | 'sleeve' | 'training_kit' | 'stadium_naming';
+
+export interface SponsorDeal {
+  id: string;
+  slot: SponsorSlot;
+  sponsorName: string;
+  upfrontBonus: number;
+  weeklyFee: number;
+  durationSeasons: number;
+  seasonsRemaining: number;
+  status: 'offered' | 'active' | 'declined' | 'expired';
+  winBonusPerMatch: number;
+  description: string;
+}
+
+export interface InboxMessage {
+  id: string;
+  season: number;
+  week: number;
+  category: InboxCategory;
+  senderName: string;
+  senderRole: string;
+  subject: string;
+  body: string;
+  read: boolean;
+  requiresAction?: boolean;
+  linkedBidId?: string;
+  linkedSponsorId?: string;
+  linkedPlayerId?: string;
+  linkedClubId?: string;
+  actionTakenLabel?: string;
+  tone?: 'neutral' | 'positive' | 'warning';
+}
 
 export interface FinanceEntry {
   id: string;
@@ -209,6 +324,57 @@ export interface SeasonHistory {
   userClubGF: number;
   userClubGA: number;
   prizeMoney: number;
+  cupWinnerName?: string;
+  promotedNames?: string[];
+  relegatedNames?: string[];
+}
+
+export type CupRound = 'R1' | 'QF' | 'SF' | 'FINAL';
+
+export interface CupFixture {
+  id: string;
+  season: number;
+  round: CupRound;
+  week: number;
+  homeClubId: string;
+  awayClubId: string;
+  homeName: string;
+  awayName: string;
+  played: boolean;
+  homeGoals: number;
+  awayGoals: number;
+  winnerClubId?: string;
+  extraTime?: boolean;
+  decidedByPens?: boolean;
+  penHomeGoals?: number;
+  penAwayGoals?: number;
+}
+
+export interface DomesticCupState {
+  season: number;
+  fixtures: CupFixture[];
+  winnerClubId?: string;
+  winnerName?: string;
+}
+
+export interface Tier2Club {
+  id: string;
+  name: string;
+  shortName: string;
+  city: string;
+  stadium: string;
+  capacity: number;
+  primaryColor: string;
+  secondaryColor: string;
+  gkColor: string;
+  reputation: number;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  gf: number;
+  ga: number;
+  pts: number;
 }
 
 export interface CareerState {
@@ -232,6 +398,12 @@ export interface CareerState {
   youthCooldownWeeks: number;
   boardFundsRequestedSeason: number;
   teamTalkUsedWeek: number;
+  cup?: DomesticCupState;
+  tier2Clubs?: Tier2Club[];
+  inbox?: InboxMessage[];
+  transferBids?: TransferBid[];
+  sponsorDeals?: SponsorDeal[];
+  worldVersion?: number;
   lastUpdatedAt: string;
 }
 
@@ -244,4 +416,10 @@ export interface UserMatchResultPayload {
   homeShots: number;
   awayShots: number;
   homePossession: number;
+  // Live 2D/3D match engine events tied back into career state
+  yellowCardPlayerIds?: string[];
+  redCardPlayerIds?: string[];
+  goalScorerIdsHome?: string[];
+  goalScorerIdsAway?: string[];
+  injuredPlayerIds?: string[];
 }

@@ -44,8 +44,8 @@ export function SocialMediaView({ career, onOpenClub, onOpenPlayer }: SocialMedi
   return (
     <div className="h-full min-h-0 flex flex-col gap-3 overflow-hidden">
       {/* Header & Filter */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-[#2A4A3D]">
-        <div className="flex items-center gap-1 p-0.5 bg-[#162922] border border-[#2A4A3D] rounded-lg">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-[#2A343D]">
+        <div className="flex items-center gap-1 p-0.5 bg-[#181F25] border border-[#2A343D] rounded-[3px]">
           {(
             [
               { id: 'all', label: 'All Feed' },
@@ -58,8 +58,8 @@ export function SocialMediaView({ career, onOpenClub, onOpenPlayer }: SocialMedi
             <button
               key={f.id}
               onClick={() => setFilter(f.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                filter === f.id ? 'bg-[#1F382E] text-white' : 'text-[#A3B8AE] hover:text-white'
+              className={`px-3 py-1.5 text-xs font-medium rounded-[2px] transition-colors whitespace-nowrap ${
+                filter === f.id ? 'bg-[#202830] text-white' : 'text-[#94A3B0] hover:text-white'
               }`}
             >
               {f.label}
@@ -67,7 +67,7 @@ export function SocialMediaView({ career, onOpenClub, onOpenPlayer }: SocialMedi
           ))}
         </div>
 
-        <span className="text-xs text-[#A3B8AE] font-mono tabular-nums">
+        <span className="text-xs text-[#94A3B0] font-mono tabular-nums">
           {(career.socialFeed ?? []).length} posts
         </span>
       </div>
@@ -85,15 +85,15 @@ export function SocialMediaView({ career, onOpenClub, onOpenPlayer }: SocialMedi
                   ? 'text-[#A78BFA]'
                   : post.role === 'Pundit'
                     ? 'text-[#FBBF24]'
-                    : 'text-[#4ADE80]';
+                    : 'text-[#3FB950]';
             return (
               <article
                 key={post.id}
-                className="bg-[#162922] border border-[#2A4A3D] rounded-lg p-4 space-y-2.5"
+                className="bg-[#181F25] border border-[#2A343D] rounded-[3px] p-4 space-y-2.5"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-full bg-[#0E1A16] border border-[#2A4A3D] flex items-center justify-center shrink-0">
+                    <div className="w-9 h-9 rounded-full bg-[#11161A] border border-[#2A343D] flex items-center justify-center shrink-0">
                       {post.isUserClub ? (
                         <ClubLogo
                           clubId={userClub.id}
@@ -117,7 +117,7 @@ export function SocialMediaView({ career, onOpenClub, onOpenPlayer }: SocialMedi
                           {post.role}
                         </span>
                       </div>
-                      <div className="text-[11px] font-mono text-[#6E8A7E] truncate">
+                      <div className="text-[11px] font-mono text-[#6A7985] truncate">
                         {post.handle} · S{post.season} W{post.week} ({dateLabel})
                       </div>
                     </div>
@@ -125,16 +125,16 @@ export function SocialMediaView({ career, onOpenClub, onOpenPlayer }: SocialMedi
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 mt-1.5 ${
                       post.sentiment === 'positive'
-                        ? 'bg-[#22C55E]'
+                        ? 'bg-[#2EA043]'
                         : post.sentiment === 'negative'
                           ? 'bg-[#EF4444]'
-                          : 'bg-[#6E8A7E]'
+                          : 'bg-[#6A7985]'
                     }`}
                     title={post.sentiment}
                   />
                 </div>
 
-                <p className="text-sm text-[#ECF4F0] leading-relaxed">
+                <p className="text-sm text-[#E6ECF1] leading-relaxed">
                   <RichEntityText
                     text={post.body}
                     career={career}
@@ -143,7 +143,7 @@ export function SocialMediaView({ career, onOpenClub, onOpenPlayer }: SocialMedi
                   />
                 </p>
 
-                <div className="flex items-center gap-6 pt-1 text-[11.5px] font-mono text-[#A3B8AE] tabular-nums">
+                <div className="flex items-center gap-6 pt-1 text-[11.5px] font-mono text-[#94A3B0] tabular-nums">
                   <button
                     onClick={() => toggleLike(post.id)}
                     className={`inline-flex items-center gap-1.5 transition-colors ${
@@ -166,7 +166,7 @@ export function SocialMediaView({ career, onOpenClub, onOpenPlayer }: SocialMedi
             );
           })}
           {posts.length === 0 && (
-            <div className="bg-[#162922] border border-[#2A4A3D] rounded-lg p-6 text-center text-xs text-[#A3B8AE]">
+            <div className="bg-[#181F25] border border-[#2A343D] rounded-[3px] p-6 text-center text-xs text-[#94A3B0]">
               No posts in this category yet. Play or simulate a matchweek to generate reactions.
             </div>
           )}
@@ -174,46 +174,46 @@ export function SocialMediaView({ career, onOpenClub, onOpenPlayer }: SocialMedi
 
         {/* Trending Sidebar */}
         <aside className="lg:col-span-4 min-h-0 flex flex-col gap-3 overflow-hidden">
-          <div className="bg-[#162922] border border-[#2A4A3D] rounded-lg p-4 space-y-3">
+          <div className="bg-[#181F25] border border-[#2A343D] rounded-[3px] p-4 space-y-3">
             <h2 className="font-display text-lg font-semibold text-white">Trending Topics</h2>
             <div className="space-y-2.5 text-xs">
-              <div className="pb-2.5 border-b border-[#2A4A3D]">
-                <div className="text-[10.5px] text-[#6E8A7E]">Club · Trending</div>
+              <div className="pb-2.5 border-b border-[#2A343D]">
+                <div className="text-[10.5px] text-[#6A7985]">Club · Trending</div>
                 <button
                   onClick={() => onOpenClub(userClub.id)}
-                  className="font-semibold text-white hover:text-[#4ADE80] hover:underline transition-colors mt-0.5 text-left"
+                  className="font-semibold text-white hover:text-[#3FB950] hover:underline transition-colors mt-0.5 text-left"
                 >
                   #{userClub.shortName}
                 </button>
-                <div className="text-[#A3B8AE] mt-0.5">
+                <div className="text-[#94A3B0] mt-0.5">
                   Currently #{userRow.pos} with {userRow.pts} pts ({userRow.won}W {userRow.drawn}D {userRow.lost}L)
                 </div>
               </div>
-              <div className="pb-2.5 border-b border-[#2A4A3D]">
-                <div className="text-[10.5px] text-[#6E8A7E]">League Leaders</div>
+              <div className="pb-2.5 border-b border-[#2A343D]">
+                <div className="text-[10.5px] text-[#6A7985]">League Leaders</div>
                 <button
                   onClick={() => onOpenClub(table[0].clubId)}
-                  className="font-semibold text-white hover:text-[#4ADE80] hover:underline transition-colors mt-0.5 text-left"
+                  className="font-semibold text-white hover:text-[#3FB950] hover:underline transition-colors mt-0.5 text-left"
                 >
                   {table[0].clubName}
                 </button>
-                <div className="text-[#A3B8AE] mt-0.5">
+                <div className="text-[#94A3B0] mt-0.5">
                   Leading the Premier Division on {table[0].pts} pts
                 </div>
               </div>
               <div>
-                <div className="text-[10.5px] text-[#6E8A7E]">Golden Boot Race</div>
+                <div className="text-[10.5px] text-[#6A7985]">Golden Boot Race</div>
                 {topScorer && topScorer.seasonGoals > 0 ? (
                   <button
                     onClick={() => onOpenPlayer(topScorer.id)}
-                    className="font-semibold text-white hover:text-[#4ADE80] hover:underline transition-colors mt-0.5 text-left"
+                    className="font-semibold text-white hover:text-[#3FB950] hover:underline transition-colors mt-0.5 text-left"
                   >
                     {topScorer.name}
                   </button>
                 ) : (
                   <div className="font-semibold text-white mt-0.5">Wide open</div>
                 )}
-                <div className="text-[#A3B8AE] mt-0.5">
+                <div className="text-[#94A3B0] mt-0.5">
                   {topScorer && topScorer.seasonGoals > 0
                     ? `${topScorer.seasonGoals} goals (${topScorer.clubShort})`
                     : 'Season just getting started'}
@@ -222,21 +222,21 @@ export function SocialMediaView({ career, onOpenClub, onOpenPlayer }: SocialMedi
             </div>
           </div>
 
-          <div className="bg-[#162922] border border-[#2A4A3D] rounded-lg p-4 space-y-2">
+          <div className="bg-[#181F25] border border-[#2A343D] rounded-[3px] p-4 space-y-2">
             <h3 className="font-display text-lg font-semibold text-white">Recent Form</h3>
             <div className="flex items-center gap-2 font-mono text-sm">
               {userRow.form.length === 0 ? (
-                <span className="text-xs text-[#6E8A7E]">No matches played yet</span>
+                <span className="text-xs text-[#6A7985]">No matches played yet</span>
               ) : (
                 userRow.form.map((r, i) => (
                   <span
                     key={i}
                     className={`w-7 h-7 rounded flex items-center justify-center font-bold text-xs ${
                       r === 'W'
-                        ? 'bg-[#22C55E]/20 text-[#4ADE80]'
+                        ? 'bg-[#2EA043]/20 text-[#3FB950]'
                         : r === 'L'
                           ? 'bg-[#EF4444]/20 text-[#F87171]'
-                          : 'bg-[#334155]/50 text-[#D8E6DF]'
+                          : 'bg-[#2A343D]/50 text-[#C9D3DC]'
                     }`}
                   >
                     {r}

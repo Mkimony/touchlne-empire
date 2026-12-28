@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowLeftRight, ArrowUp, ArrowUpDown, UserPlus } from 'lucide-react';
 import { getEffectiveSlots } from '../../engine/roles.ts';
-import { formatCurrency } from '../../game/careerEngine.ts';
-import type { CareerState, ManagedPlayer } from '../../game/types.ts';
+import { formatCurrency, getPlayerPositionLabel, MAX_SQUAD_SIZE } from '../../game/careerEngine.ts';
+import { SQUAD_ROLE_META } from '../../game/staffAndContracts.ts';
+import type { CareerState, ContractNegotiationResult, ContractOffer, ManagedPlayer } from '../../game/types.ts';
+import { ContractTalksModal } from './ContractTalksModal.tsx';
+import { PlayerFace } from './PlayerFace.tsx';
 
 type PositionFilter = 'ALL' | 'GK' | 'DEF' | 'MID' | 'FWD';
 type SortKey =
@@ -22,8 +25,14 @@ type SortKey =
 interface SquadHubViewProps {
   career: CareerState;
   onSwapPlayers: (starterId: string, benchId: string) => void;
-  onRenewContract: (playerId: string) => { error?: string };
+  onNegotiateContract: (
+    playerId: string,
+    offer: ContractOffer,
+    round: number
+  ) => ContractNegotiationResult;
   onPromoteYouth: () => { error?: string };
+  onLoanPlayer: (playerId: string) => { error?: string; clubName?: string };
+  onRecallLoan: (playerId: string) => { error?: string };
   onOpenPlayer: (playerId: string) => void;
 }
 
@@ -52,14 +61,17 @@ const SORT_OPTIONS: Array<{ key: SortKey; label: string; defaultDir: 'asc' | 'de
 export function SquadHubView({
   career,
   onSwapPlayers,
-  onRenewContract,
+  onNegotiateContract,
   onPromoteYouth,
+  onLoanPlayer,
+  onRecallLoan,
   onOpenPlayer,
 }: SquadHubViewProps) {
   const [posFilter, setPosFilter] = useState<PositionFilter>('ALL');
   const [sortKey, setSortKey] = useState<SortKey>('overall');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [selectedStarterId, setSelectedStarterId] = useState<string | null>(null);
+  const [contractPlayerId, setContractPlayerId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const club = career.clubs[career.userClubId];
@@ -140,10 +152,9 @@ export function SquadHubView({
     setFeedback(`${benchPlayer.name} moved into the Starting XI.`);
   };
 
-  const handleRenew = (player: ManagedPlayer) => {
-    const res = onRenewContract(player.id);
-    setFeedback(res.error ?? `Extended ${player.name}'s contract by 52 weeks.`);
-  };
+  const contractPlayer = contractPlayerId
+    ? club.players.find((p) => p.id === contractPlayerId) ?? null
+    : null;
 
   const handleYouth = () => {
     const res = onPromoteYouth();
@@ -153,9 +164,9 @@ export function SquadHubView({
   const sortIndicator = (key: SortKey) => {
     if (sortKey !== key) return <ArrowUpDown className="w-2.5 h-2.5 opacity-35 inline ml-0.5" />;
     return sortDir === 'asc' ? (
-      <ArrowUp className="w-2.5 h-2.5 text-[#22C55E] inline ml-0.5" />
+      <ArrowUp className="w-2.5 h-2.5 text-[#2EA043] inline ml-0.5" />
     ) : (
-      <ArrowDown className="w-2.5 h-2.5 text-[#22C55E] inline ml-0.5" />
+      <ArrowDown className="w-2.5 h-2.5 text-[#2EA043] inline ml-0.5" />
     );
   };
 
@@ -169,27 +180,27 @@ export function SquadHubView({
   return (
     <div className="h-full min-h-0 flex flex-col gap-3 overflow-hidden">
       {/* Workspace Header */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-[#2A4A3D]">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-[#2A343D]">
         <h1 className="font-display text-2xl font-bold tracking-tight text-white leading-none">
-          Squad · <span className="text-[#A3B8AE] font-medium text-lg">{club.name}</span>
+          Squad · <span className="text-[#94A3B0] font-medium text-lg">{club.name}</span>
         </h1>
 
         <div className="flex items-center gap-3 text-xs">
           {feedback && (
             <button
               onClick={() => setFeedback(null)}
-              className="text-[11px] text-[#4ADE80] hover:text-white transition-colors truncate max-w-[280px]"
+              className="text-[11px] text-[#3FB950] hover:text-white transition-colors truncate max-w-[280px]"
               title="Click to dismiss"
             >
               {feedback}
             </button>
           )}
-          <span className="text-[#A3B8AE] font-mono tabular-nums hidden md:inline">
-            {club.players.length}/22 players · Avg OVR {avgOvr} · Avg Age {avgAge}
+          <span className="text-[#94A3B0] font-mono tabular-nums hidden md:inline">
+            {club.players.length}/{MAX_SQUAD_SIZE} players · Avg OVR {avgOvr} · Avg Age {avgAge}
           </span>
           <button
             onClick={handleYouth}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#162922] border border-[#2A4A3D] text-[#D8E6DF] rounded-md hover:border-[#22C55E] hover:text-white transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#181F25] border border-[#2A343D] text-[#C9D3DC] rounded-[2px] hover:border-[#2EA043] hover:text-white transition-colors whitespace-nowrap"
           >
             <UserPlus className="w-3.5 h-3.5" />
             {career.youthCooldownWeeks > 0
@@ -203,15 +214,15 @@ export function SquadHubView({
       <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
           {/* Toolbar: Position Filter + Sort Controls */}
           <div className="shrink-0 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-1 p-0.5 bg-[#162922] border border-[#2A4A3D] rounded-lg">
+            <div className="flex items-center gap-1 p-0.5 bg-[#181F25] border border-[#2A343D] rounded-[3px]">
               {(['ALL', 'GK', 'DEF', 'MID', 'FWD'] as PositionFilter[]).map((pos) => (
                 <button
                   key={pos}
                   onClick={() => setPosFilter(pos)}
                   className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors ${
                     posFilter === pos
-                      ? 'bg-[#1F382E] text-white'
-                      : 'text-[#A3B8AE] hover:text-white'
+                      ? 'bg-[#202830] text-white'
+                      : 'text-[#94A3B0] hover:text-white'
                   }`}
                 >
                   {pos === 'ALL' ? `All (${club.players.length})` : pos}
@@ -220,11 +231,11 @@ export function SquadHubView({
             </div>
 
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-[11px] text-[#A3B8AE]">Sort by</span>
+              <span className="text-[11px] text-[#94A3B0]">Sort by</span>
               <select
                 value={sortKey}
                 onChange={(e) => handleSortDropdown(e.target.value as SortKey)}
-                className="bg-[#162922] border border-[#2A4A3D] rounded-md px-2.5 py-1 text-xs text-white focus:outline-none focus:border-[#22C55E]"
+                className="bg-[#181F25] border border-[#2A343D] rounded-[2px] px-2.5 py-1 text-xs text-white focus:outline-none focus:border-[#2EA043]"
               >
                 {SORT_OPTIONS.map((o) => (
                   <option key={o.key} value={o.key}>
@@ -234,21 +245,21 @@ export function SquadHubView({
               </select>
               <button
                 onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
-                className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#162922] border border-[#2A4A3D] rounded-md text-xs text-[#D8E6DF] hover:border-[#22C55E] hover:text-white transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#181F25] border border-[#2A343D] rounded-[2px] text-xs text-[#C9D3DC] hover:border-[#2EA043] hover:text-white transition-colors"
                 title="Toggle sort direction"
               >
-                {sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-[#22C55E]" /> : <ArrowDown className="w-3 h-3 text-[#22C55E]" />}
+                {sortDir === 'asc' ? <ArrowUp className="w-3 h-3 text-[#2EA043]" /> : <ArrowDown className="w-3 h-3 text-[#2EA043]" />}
                 {sortDir === 'asc' ? 'Asc' : 'Desc'}
               </button>
             </div>
           </div>
 
           {/* Single Unified Scrollable Squad Table */}
-          <div className="flex-1 min-h-0 bg-[#162922] border border-[#2A4A3D] rounded-lg flex flex-col overflow-hidden">
+          <div className="flex-1 min-h-0 bg-[#181F25] border border-[#2A343D] rounded-[3px] flex flex-col overflow-hidden">
             <div className="flex-1 min-h-0 overflow-auto">
               <table className="w-full text-[11.5px] whitespace-nowrap">
-                <thead className="sticky top-0 bg-[#162922] z-10 shadow-[0_1px_0_0_#2A4A3D]">
-                  <tr className="text-[#A3B8AE] font-mono text-[10.5px] select-none">
+                <thead className="sticky top-0 bg-[#181F25] z-10 shadow-[0_1px_0_0_#2A343D]">
+                  <tr className="text-[#94A3B0] font-mono text-[10.5px] select-none">
                     <th className="py-2 pl-3 pr-1.5 text-left font-medium w-10">
                       <button onClick={() => handleSortClick('number')} className="hover:text-white transition-colors">
                         #{sortIndicator('number')}
@@ -312,41 +323,55 @@ export function SquadHubView({
                     <th className="py-2 pl-2 pr-3 text-right font-sans font-medium">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#2A4A3D]/70 tabular-nums">
+                <tbody className="divide-y divide-[#2A343D]/70 tabular-nums">
                   {sortedPlayers.map((p) => {
                     const isSelected = selectedStarterId === p.id;
-                    const slotLabel = p.isStarter
-                      ? slots[p.starterSlot]?.label ?? p.positionGroup
-                      : p.positionGroup;
+                    const slotLabel = getPlayerPositionLabel(p, slots);
                     return (
                       <tr
                         key={p.id}
-                        className={isSelected ? 'bg-[#22C55E]/15' : 'hover:bg-[#1F382E]/60'}
+                        className={isSelected ? 'bg-[#2EA043]/15' : 'hover:bg-[#202830]/60'}
                       >
-                        <td className="py-1.5 pl-3 pr-1.5 font-mono text-[#A3B8AE]">{p.number}</td>
-                        <td className="py-1.5 px-2 font-sans">
+                        <td className="py-1.5 pl-3 pr-1.5 font-mono text-[#94A3B0]">{p.number}</td>
+                        <td className="py-1 px-2 font-sans">
                           <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => onOpenPlayer(p.id)}
-                              className="font-medium text-white hover:text-[#4ADE80] hover:underline transition-colors text-left"
-                            >
-                              {p.name}
-                            </button>
-                            <span className="text-[10px] text-[#6E8A7E] hidden xl:inline">{p.defaultRole}</span>
+                            <PlayerFace
+                              id={p.id}
+                              name={p.name}
+                              nationality={p.nationality}
+                              age={p.age}
+                              positionGroup={p.positionGroup}
+                              primaryColor={club.primaryColor}
+                              secondaryColor={club.secondaryColor}
+                              gkColor={club.gkColor}
+                              size={26}
+                            />
+                            <div className="min-w-0">
+                              <button
+                                onClick={() => onOpenPlayer(p.id)}
+                                className="font-medium text-[#E6ECF1] hover:text-[#3FB950] hover:underline transition-colors text-left block leading-tight"
+                              >
+                                {p.name}
+                              </button>
+                              <span className="text-[10px] text-[#6A7985] block leading-tight">
+                                {p.nationality} · {p.defaultRole}
+                                {p.promisedRole ? ` · ${SQUAD_ROLE_META[p.promisedRole].shortLabel}` : ''}
+                              </span>
+                            </div>
                           </div>
                         </td>
-                        <td className="py-1.5 px-2 font-mono text-[#D8E6DF]">{slotLabel}</td>
-                        <td className="py-1.5 px-2 text-right font-mono text-[#D8E6DF]">{p.age}</td>
+                        <td className="py-1.5 px-2 font-mono text-[#C9D3DC]">{slotLabel}</td>
+                        <td className="py-1.5 px-2 text-right font-mono text-[#C9D3DC]">{p.age}</td>
                         <td className="py-1.5 px-2 text-right font-mono font-semibold text-white">
                           {p.overall}
                           {p.seasonGrowth > 0 && (
-                            <span className="ml-0.5 text-[10px] text-[#4ADE80]">+{p.seasonGrowth}</span>
+                            <span className="ml-0.5 text-[10px] text-[#3FB950]">+{p.seasonGrowth}</span>
                           )}
                         </td>
-                        <td className="py-1.5 px-2 text-right font-mono text-[#A3B8AE]">{p.potential}</td>
+                        <td className="py-1.5 px-2 text-right font-mono text-[#94A3B0]">{p.potential}</td>
                         <td
                           className={`py-1.5 px-2 text-right font-mono ${
-                            p.fitness < 72 ? 'text-[#FBBF24]' : 'text-[#4ADE80]'
+                            p.fitness < 72 ? 'text-[#FBBF24]' : 'text-[#3FB950]'
                           }`}
                         >
                           {p.fitness}%
@@ -357,59 +382,98 @@ export function SquadHubView({
                               ? 'text-[#F87171]'
                               : p.morale < 75
                                 ? 'text-[#FBBF24]'
-                                : 'text-[#4ADE80]'
+                                : 'text-[#3FB950]'
                           }`}
                         >
                           {p.morale}%
                         </td>
-                        <td className="py-1.5 px-2 text-right font-mono text-[#D8E6DF]">
+                        <td className="py-1.5 px-2 text-right font-mono text-[#C9D3DC]">
                           {p.seasonGoals}
                         </td>
-                        <td className="py-1.5 px-2 text-right font-mono text-[#D8E6DF]">
+                        <td className="py-1.5 px-2 text-right font-mono text-[#C9D3DC]">
                           {formatCurrency(p.value)}
                         </td>
-                        <td className="py-1.5 px-2 text-right font-mono text-[#A3B8AE]">
+                        <td className="py-1.5 px-2 text-right font-mono text-[#94A3B0]">
                           {formatCurrency(p.wagePerWeek)}
                         </td>
-                        <td className="py-1.5 px-2 text-right font-mono text-[#A3B8AE]">
-                          {p.injuryWeeks > 0 ? (
+                        <td className="py-1.5 px-2 text-right font-mono text-[#94A3B0]">
+                          {p.loanOutClubName ? (
+                            <span className="text-[#60A5FA]" title={`On loan at ${p.loanOutClubName}`}>
+                              Loan {p.loanWeeks ?? 0}w
+                            </span>
+                          ) : (p.suspendedWeeks ?? 0) > 0 ? (
+                            <span className="text-[#F59E0B]">Sus {p.suspendedWeeks}w</span>
+                          ) : p.injuryWeeks > 0 ? (
                             <span className="text-[#F87171]">Inj {p.injuryWeeks}w</span>
                           ) : (
-                            `${p.contractWeeks}w`
+                            <span>
+                              {p.contractWeeks}w
+                              {(p.yellowCards ?? 0) > 0 && (
+                                <span className="ml-1 text-[10px] text-[#FBBF24]" title={`${p.yellowCards} yellow cards`}>
+                                  {p.yellowCards}Y
+                                </span>
+                              )}
+                            </span>
                           )}
                         </td>
                         <td className="py-1.5 pl-2 pr-3 text-right">
                           <div className="inline-flex items-center gap-1">
-                            {p.isStarter ? (
+                            {p.loanOutClubName ? (
+                              <button
+                                onClick={() => {
+                                  const res = onRecallLoan(p.id);
+                                  setFeedback(res.error ?? `${p.name} recalled from ${p.loanOutClubName}.`);
+                                }}
+                                className="px-2 py-0.5 text-[10.5px] rounded border bg-[#11161A] border-[#60A5FA]/60 text-[#60A5FA] hover:bg-[#60A5FA]/15 transition-colors"
+                              >
+                                Recall
+                              </button>
+                            ) : p.isStarter ? (
                               <button
                                 onClick={() => setSelectedStarterId(isSelected ? null : p.id)}
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] rounded border transition-colors ${
                                   isSelected
-                                    ? 'bg-[#22C55E] text-[#052010] border-[#22C55E] font-semibold'
-                                    : 'bg-[#0E1A16] border-[#2A4A3D] text-[#D8E6DF] hover:border-[#22C55E] hover:text-white'
+                                    ? 'bg-[#238636] text-white border-[#2EA043] font-semibold'
+                                    : 'bg-[#11161A] border-[#2A343D] text-[#C9D3DC] hover:border-[#2EA043] hover:text-white'
                                 }`}
                               >
                                 <ArrowLeftRight className="w-2.5 h-2.5" />
                                 {isSelected ? 'Selected' : 'Swap'}
                               </button>
                             ) : (
-                              <button
-                                onClick={() => handleBenchClick(p)}
-                                className={`px-2 py-0.5 text-[10.5px] rounded border transition-colors ${
-                                  selectedStarterId
-                                    ? 'bg-[#22C55E]/20 border-[#22C55E] text-[#4ADE80] hover:bg-[#22C55E] hover:text-[#052010]'
-                                    : 'bg-[#0E1A16] border-[#2A4A3D] text-[#6E8A7E] hover:text-[#D8E6DF]'
-                                }`}
-                              >
-                                Move XI
-                              </button>
+                              <>
+                                <button
+                                  onClick={() => handleBenchClick(p)}
+                                  className={`px-2 py-0.5 text-[10.5px] rounded border transition-colors ${
+                                    selectedStarterId
+                                      ? 'bg-[#2EA043]/20 border-[#2EA043] text-[#3FB950] hover:bg-[#2EA043] hover:text-[#FFFFFF]'
+                                      : 'bg-[#11161A] border-[#2A343D] text-[#6A7985] hover:text-[#C9D3DC]'
+                                  }`}
+                                >
+                                  Move XI
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    const res = onLoanPlayer(p.id);
+                                    setFeedback(res.error ?? `${p.name} loaned out to ${res.clubName}.`);
+                                  }}
+                                  className="px-1.5 py-0.5 text-[10.5px] rounded border bg-[#11161A] border-[#2A343D] text-[#94A3B0] hover:border-[#60A5FA] hover:text-[#60A5FA] transition-colors"
+                                  title="Loan out player (saves 60% wages & boosts growth)"
+                                >
+                                  Loan
+                                </button>
+                              </>
                             )}
                             <button
-                              onClick={() => handleRenew(p)}
-                              className="px-1.5 py-0.5 text-[10.5px] text-[#A3B8AE] hover:text-white transition-colors"
-                              title="Extend contract +52 weeks"
+                              onClick={() => setContractPlayerId(p.id)}
+                              className={`px-1.5 py-0.5 text-[10.5px] transition-colors ${
+                                (p.contractRefusedWeeks ?? 0) > 0
+                                  ? 'text-[#F87171] hover:text-white'
+                                  : 'text-[#94A3B0] hover:text-white'
+                              }`}
+                              title="Open contract talks"
                             >
-                              +52w
+                              Contract
                             </button>
                           </div>
                         </td>
@@ -421,6 +485,21 @@ export function SquadHubView({
             </div>
           </div>
         </div>
+
+      {contractPlayer && (
+        <ContractTalksModal
+          club={club}
+          player={contractPlayer}
+          onClose={() => setContractPlayerId(null)}
+          onSubmitOffer={(pid, offer, round) => {
+            const res = onNegotiateContract(pid, offer, round);
+            if (res.outcome === 'accepted' || res.outcome === 'rejected') {
+              setFeedback(res.message);
+            }
+            return res;
+          }}
+        />
+      )}
     </div>
   );
 }

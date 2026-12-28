@@ -1,18 +1,27 @@
 import { useState } from 'react';
 import { ArrowLeft, FileSignature, ShoppingBag, UserPlus } from 'lucide-react';
+import { getEffectiveSlots } from '../../engine/roles.ts';
 import type { PlayerAttributes } from '../../engine/types.ts';
-import { findPlayerLocation, formatCurrency } from '../../game/careerEngine.ts';
-import type { CareerState } from '../../game/types.ts';
+import { findPlayerLocation, formatCurrency, getPlayerPositionLabel } from '../../game/careerEngine.ts';
+import type { CareerState, ContractNegotiationResult, ContractOffer } from '../../game/types.ts';
 import { ClubLogo } from './ClubLogo.tsx';
+import { ContractTalksModal } from './ContractTalksModal.tsx';
+import { PlayerFace } from './PlayerFace.tsx';
 
 interface PlayerProfileViewProps {
   career: CareerState;
   playerId: string;
   onBack: () => void;
   onOpenClub: (clubId: string) => void;
-  onRenewContract: (playerId: string) => { error?: string };
+  onNegotiateContract: (
+    playerId: string,
+    offer: ContractOffer,
+    round: number
+  ) => ContractNegotiationResult;
   onBuyListing: (listingId: string) => { error?: string };
   onPromoteAcademy: (playerId: string) => { error?: string };
+  onLoanPlayer: (playerId: string) => { error?: string; clubName?: string };
+  onRecallLoan: (playerId: string) => { error?: string };
 }
 
 const TECHNICAL_ATTRS: Array<{ key: keyof PlayerAttributes; label: string }> = [
@@ -58,7 +67,7 @@ const GK_ATTRS: Array<{ key: keyof PlayerAttributes; label: string }> = [
 ];
 
 function attrColor(val: number): string {
-  if (val >= 80) return '#22C55E';
+  if (val >= 80) return '#2EA043';
   if (val >= 68) return '#38BDF8';
   if (val >= 55) return '#F59E0B';
   return '#EF4444';
@@ -69,20 +78,23 @@ export function PlayerProfileView({
   playerId,
   onBack,
   onOpenClub,
-  onRenewContract,
+  onNegotiateContract,
   onBuyListing,
   onPromoteAcademy,
+  onLoanPlayer,
+  onRecallLoan,
 }: PlayerProfileViewProps) {
   const [feedback, setFeedback] = useState<{ text: string; isError: boolean } | null>(null);
+  const [showContractModal, setShowContractModal] = useState(false);
   const found = findPlayerLocation(career, playerId);
 
   if (!found) {
     return (
       <div className="h-full flex flex-col items-center justify-center gap-3 text-center">
-        <p className="text-sm text-[#A3B8AE]">Player record is no longer available.</p>
+        <p className="text-sm text-[#94A3B0]">Player record is no longer available.</p>
         <button
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#162922] border border-[#2A4A3D] text-white rounded-md hover:border-[#22C55E] transition-colors"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#181F25] border border-[#2A343D] text-white rounded-[2px] hover:border-[#2EA043] transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           Go Back
@@ -99,10 +111,10 @@ export function PlayerProfileView({
   return (
     <div className="h-full min-h-0 flex flex-col gap-3 overflow-hidden">
       {/* Top Bar */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-[#2A4A3D]">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-[#2A343D]">
         <button
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#162922] border border-[#2A4A3D] text-[#D8E6DF] rounded-md hover:border-[#22C55E] hover:text-white transition-colors"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#181F25] border border-[#2A343D] text-[#C9D3DC] rounded-[2px] hover:border-[#2EA043] hover:text-white transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           Back
@@ -113,26 +125,53 @@ export function PlayerProfileView({
             <button
               onClick={() => setFeedback(null)}
               className={`text-xs hover:text-white transition-colors ${
-                feedback.isError ? 'text-[#FCA5A5]' : 'text-[#4ADE80]'
+                feedback.isError ? 'text-[#FCA5A5]' : 'text-[#3FB950]'
               }`}
             >
               {feedback.text}
             </button>
           )}
-          {isUserPlayer && (
+          {isUserPlayer && p.loanOutClubName && (
             <button
               onClick={() => {
-                const res = onRenewContract(p.id);
+                const res = onRecallLoan(p.id);
                 setFeedback(
                   res.error
                     ? { text: res.error, isError: true }
-                    : { text: `Extended ${p.name}'s contract by 52 weeks.`, isError: false }
+                    : { text: `${p.name} recalled from ${p.loanOutClubName}.`, isError: false }
                 );
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#22C55E] text-[#052010] rounded-md hover:bg-[#4ADE80] transition-colors"
+              className="px-3 py-1.5 text-xs font-semibold bg-[#181F25] border border-[#60A5FA]/70 text-[#60A5FA] rounded-[2px] hover:bg-[#60A5FA]/15 transition-colors"
+            >
+              Recall from Loan
+            </button>
+          )}
+          {isUserPlayer && !p.loanOutClubName && !p.isStarter && (
+            <button
+              onClick={() => {
+                const res = onLoanPlayer(p.id);
+                setFeedback(
+                  res.error
+                    ? { text: res.error, isError: true }
+                    : { text: `${p.name} loaned out to ${res.clubName}.`, isError: false }
+                );
+              }}
+              className="px-3 py-1.5 text-xs font-medium bg-[#181F25] border border-[#2A343D] text-[#C9D3DC] rounded-[2px] hover:border-[#60A5FA] hover:text-[#60A5FA] transition-colors"
+            >
+              Loan Out
+            </button>
+          )}
+          {isUserPlayer && (
+            <button
+              onClick={() => setShowContractModal(true)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[2px] transition-colors ${
+                (p.contractRefusedWeeks ?? 0) > 0
+                  ? 'bg-[#2C1A1C] border border-[#EF4444]/60 text-[#FCA5A5] hover:bg-[#3A1E22]'
+                  : 'bg-[#238636] text-white hover:bg-[#3FB950]'
+              }`}
             >
               <FileSignature className="w-3.5 h-3.5" />
-              Renew Contract (+52w)
+              Contract Talks
             </button>
           )}
           {source === 'market' && listingId && (
@@ -146,10 +185,10 @@ export function PlayerProfileView({
                 );
               }}
               disabled={!canAffordBuy}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[2px] transition-colors ${
                 canAffordBuy
-                  ? 'bg-[#22C55E] text-[#052010] hover:bg-[#4ADE80]'
-                  : 'bg-[#162922] border border-[#2A4A3D] text-[#6E8A7E] cursor-not-allowed'
+                  ? 'bg-[#238636] text-white hover:bg-[#3FB950]'
+                  : 'bg-[#181F25] border border-[#2A343D] text-[#6A7985] cursor-not-allowed'
               }`}
             >
               <ShoppingBag className="w-3.5 h-3.5" />
@@ -166,7 +205,7 @@ export function PlayerProfileView({
                     : { text: `Promoted ${p.name} to the senior squad!`, isError: false }
                 );
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#22C55E] text-[#052010] rounded-md hover:bg-[#4ADE80] transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#238636] text-white rounded-[2px] hover:bg-[#3FB950] transition-colors"
             >
               <UserPlus className="w-3.5 h-3.5" />
               Promote to First Team
@@ -176,23 +215,33 @@ export function PlayerProfileView({
       </div>
 
       {/* Identity Header */}
-      <section className="shrink-0 bg-[#162922] border border-[#2A4A3D] rounded-lg px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      <section className="shrink-0 bg-[#181F25] border border-[#2A343D] rounded-[3px] px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-lg bg-[#0E1A16] border border-[#2A4A3D] flex items-center justify-center font-display text-2xl font-bold text-white tabular-nums">
-            {p.number}
-          </div>
+          <PlayerFace
+            id={p.id}
+            name={p.name}
+            nationality={p.nationality}
+            age={p.age}
+            positionGroup={p.positionGroup}
+            primaryColor={club?.primaryColor ?? '#2A343D'}
+            secondaryColor={club?.secondaryColor ?? '#E6ECF1'}
+            gkColor={club?.gkColor}
+            size={96}
+            className="border border-[#2A343D]"
+          />
           <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="font-display text-3xl font-bold text-white leading-none">{p.name}</h1>
-              <span className="font-mono text-xs px-2 py-0.5 rounded bg-[#0E1A16] border border-[#2A4A3D] text-[#D8E6DF]">
-                {p.positionGroup} · {p.defaultRole}
+            <div className="flex items-baseline gap-2.5 flex-wrap">
+              <span className="font-mono text-lg font-bold text-[#6A7985] tabular-nums">#{p.number}</span>
+              <h1 className="font-display text-3xl font-bold text-[#E6ECF1] leading-none">{p.name}</h1>
+              <span className="font-mono text-xs text-[#94A3B0]">
+                {getPlayerPositionLabel(p, club ? getEffectiveSlots(club.tactic) : undefined)} · {p.defaultRole}
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#A3B8AE] mt-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#94A3B0] mt-1.5">
               {club ? (
                 <button
                   onClick={() => onOpenClub(club.id)}
-                  className="inline-flex items-center gap-1.5 text-[#ECF4F0] hover:text-[#4ADE80] hover:underline transition-colors"
+                  className="inline-flex items-center gap-1.5 text-[#E6ECF1] hover:text-[#3FB950] hover:underline transition-colors"
                 >
                   <ClubLogo
                     clubId={club.id}
@@ -202,10 +251,10 @@ export function PlayerProfileView({
                     size={16}
                   />
                   {club.name}
-                  {source === 'academy' && <span className="text-[#A3B8AE]">(Youth Academy)</span>}
+                  {source === 'academy' && <span className="text-[#94A3B0]">(Youth Academy)</span>}
                 </button>
               ) : (
-                <span className="text-[#4ADE80]">Free Agent</span>
+                <span className="text-[#3FB950]">Free Agent</span>
               )}
               <span>·</span>
               <span>{p.nationality}</span>
@@ -218,20 +267,20 @@ export function PlayerProfileView({
         {/* 4 Compact Key Ratings */}
         <div className="flex items-center gap-5 font-mono tabular-nums">
           <div className="text-center">
-            <div className="text-[10px] font-sans text-[#A3B8AE]">OVR</div>
+            <div className="text-[10px] font-sans text-[#94A3B0]">OVR</div>
             <div className="font-display text-3xl font-bold text-white leading-none">{p.overall}</div>
           </div>
           <div className="text-center">
-            <div className="text-[10px] font-sans text-[#A3B8AE]">POT</div>
-            <div className="font-display text-3xl font-bold text-[#4ADE80] leading-none">{p.potential}</div>
+            <div className="text-[10px] font-sans text-[#94A3B0]">POT</div>
+            <div className="font-display text-3xl font-bold text-[#3FB950] leading-none">{p.potential}</div>
           </div>
           <div className="text-right">
-            <div className="text-[10px] font-sans text-[#A3B8AE]">Value</div>
+            <div className="text-[10px] font-sans text-[#94A3B0]">Value</div>
             <div className="text-sm font-semibold text-white">{formatCurrency(p.value)}</div>
           </div>
           <div className="text-right">
-            <div className="text-[10px] font-sans text-[#A3B8AE]">Wage / Contract</div>
-            <div className="text-sm font-semibold text-[#D8E6DF]">
+            <div className="text-[10px] font-sans text-[#94A3B0]">Wage / Contract</div>
+            <div className="text-sm font-semibold text-[#C9D3DC]">
               {formatCurrency(p.wagePerWeek)}/wk · {p.contractWeeks}w
             </div>
           </div>
@@ -239,37 +288,67 @@ export function PlayerProfileView({
       </section>
 
       {/* Condition & Season Stats Row */}
-      <section className="shrink-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 bg-[#162922] border border-[#2A4A3D] rounded-lg divide-x divide-[#2A4A3D] font-mono tabular-nums">
-        <StatCell label="Fitness" value={`${p.fitness}%`} color={p.fitness < 72 ? '#FBBF24' : '#4ADE80'} />
-        <StatCell label="Morale" value={`${p.morale}%`} color={p.morale < 60 ? '#F87171' : '#4ADE80'} />
+      <section className="shrink-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 bg-[#181F25] border border-[#2A343D] rounded-[3px] divide-x divide-[#2A343D] font-mono tabular-nums">
+        <StatCell label="Fitness" value={`${p.fitness}%`} color={p.fitness < 72 ? '#FBBF24' : '#3FB950'} />
+        <StatCell label="Morale" value={`${p.morale}%`} color={p.morale < 60 ? '#F87171' : '#3FB950'} />
         <StatCell label="Appearances" value={`${p.appearances}`} />
         <StatCell
           label={p.positionGroup === 'GK' ? 'Clean Sheets' : 'Season Goals'}
           value={`${p.positionGroup === 'GK' ? p.seasonCleanSheets : p.seasonGoals}`}
         />
-        <StatCell label="Growth" value={p.seasonGrowth > 0 ? `+${p.seasonGrowth}` : '0'} color={p.seasonGrowth > 0 ? '#4ADE80' : '#D8E6DF'} />
+        <StatCell label="Growth" value={p.seasonGrowth > 0 ? `+${p.seasonGrowth}` : '0'} color={p.seasonGrowth > 0 ? '#3FB950' : '#C9D3DC'} />
         <StatCell
-          label="Injury"
-          value={p.injuryWeeks > 0 ? `${p.injuryWeeks}w out` : 'Fit'}
-          color={p.injuryWeeks > 0 ? '#F87171' : '#4ADE80'}
+          label="Status / Cards"
+          value={
+            p.loanOutClubName
+              ? `Loan (${p.loanWeeks ?? 0}w)`
+              : (p.suspendedWeeks ?? 0) > 0
+                ? `Banned ${p.suspendedWeeks}w`
+                : p.injuryWeeks > 0
+                  ? `Inj ${p.injuryWeeks}w`
+                  : `${p.yellowCards ?? 0}Y / ${p.redCards ?? 0}R`
+          }
+          color={
+            p.loanOutClubName
+              ? '#60A5FA'
+              : (p.suspendedWeeks ?? 0) > 0
+                ? '#F59E0B'
+                : p.injuryWeeks > 0
+                  ? '#F87171'
+                  : '#3FB950'
+          }
         />
       </section>
 
-      {/* Full Engine Attribute Grid */}
-      <section className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-3 gap-3.5 overflow-hidden">
+      {/* Full Engine Attribute Grid (Flat 3-column FM PC panel) */}
+      <section className="flex-1 min-h-0 bg-[#181F25] border border-[#2A343D] rounded-[3px] grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#2A343D] overflow-hidden">
         <AttrGroup
           title={p.positionGroup === 'GK' ? 'Goalkeeping' : 'Technical'}
           attrs={p.positionGroup === 'GK' ? GK_ATTRS : TECHNICAL_ATTRS}
           values={p.attrs}
         />
         <AttrGroup title="Mental" attrs={MENTAL_ATTRS} values={p.attrs} />
-        <div className="min-h-0 flex flex-col gap-3 overflow-hidden">
+        <div className="min-h-0 flex flex-col divide-y divide-[#2A343D] overflow-hidden">
           <AttrGroup title="Physical" attrs={PHYSICAL_ATTRS} values={p.attrs} />
           {p.positionGroup === 'GK' && (
             <AttrGroup title="Technical" attrs={TECHNICAL_ATTRS.slice(0, 4)} values={p.attrs} />
           )}
         </div>
       </section>
+
+      {showContractModal && isUserPlayer && club && (
+        <ContractTalksModal
+          club={club}
+          player={p}
+          onClose={() => setShowContractModal(false)}
+          onSubmitOffer={(pid, offer, round) => {
+            const res = onNegotiateContract(pid, offer, round);
+            if (res.outcome === 'accepted') setFeedback({ text: res.message, isError: false });
+            else if (res.outcome === 'rejected') setFeedback({ text: res.message, isError: true });
+            return res;
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -277,7 +356,7 @@ export function PlayerProfileView({
 function StatCell({ label, value, color = '#FFFFFF' }: { label: string; value: string; color?: string }) {
   return (
     <div className="px-3.5 py-2">
-      <div className="text-[10.5px] font-sans text-[#A3B8AE]">{label}</div>
+      <div className="text-[10.5px] font-sans text-[#94A3B0]">{label}</div>
       <div className="text-lg font-bold leading-tight" style={{ color }}>
         {value}
       </div>
@@ -295,24 +374,26 @@ function AttrGroup({
   values: PlayerAttributes;
 }) {
   return (
-    <div className="min-h-0 bg-[#162922] border border-[#2A4A3D] rounded-lg p-4 flex flex-col overflow-hidden">
-      <h2 className="shrink-0 font-display text-lg font-semibold text-white mb-2.5">{title}</h2>
-      <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
+    <div className="min-h-0 flex flex-col overflow-hidden">
+      <div className="shrink-0 px-4 py-2 bg-[#151B20] border-b border-[#2A343D] text-xs font-semibold text-[#E6ECF1]">
+        {title}
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#232C34]">
         {attrs.map(({ key, label }) => {
           const v = Math.round(values[key]);
           return (
-            <div key={key} className="space-y-0.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[#D8E6DF]">{label}</span>
-                <span className="font-mono font-semibold tabular-nums" style={{ color: attrColor(v) }}>
+            <div key={key} className="px-4 py-1.5 flex items-center justify-between gap-3 text-xs hover:bg-[#1E262E]/50">
+              <span className="text-[#C9D3DC]">{label}</span>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <div className="w-20 h-1.5 bg-[#11161A] overflow-hidden hidden sm:block">
+                  <div
+                    className="h-full"
+                    style={{ width: `${Math.max(4, Math.min(100, v))}%`, backgroundColor: attrColor(v) }}
+                  />
+                </div>
+                <span className="font-mono font-semibold tabular-nums w-6 text-right" style={{ color: attrColor(v) }}>
                   {v}
                 </span>
-              </div>
-              <div className="w-full h-1.5 bg-[#0E1A16] rounded-full overflow-hidden">
-                <div
-                  className="h-full rounded-full"
-                  style={{ width: `${Math.max(4, Math.min(100, v))}%`, backgroundColor: attrColor(v) }}
-                />
               </div>
             </div>
           );

@@ -78,7 +78,7 @@ export function RichEntityText({
               if (hit.kind === 'club') onOpenClub?.(hit.id);
               else onOpenPlayer?.(hit.id);
             }}
-            className="text-white font-medium underline decoration-[#22C55E]/40 underline-offset-2 hover:text-[#4ADE80] hover:decoration-[#4ADE80] transition-colors inline"
+            className="text-white font-medium underline decoration-[#2EA043]/40 underline-offset-2 hover:text-[#3FB950] hover:decoration-[#3FB950] transition-colors inline"
           >
             {part}
           </button>

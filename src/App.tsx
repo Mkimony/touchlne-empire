@@ -13,6 +13,7 @@ import {
   Home,
   Landmark,
   LayoutDashboard,
+  Mail,
   Pause,
   Play,
   RotateCcw,
@@ -48,11 +49,18 @@ import {
   createNewCareer,
   getUserNextFixture,
   giveTeamTalk,
+  hireStaffMember,
+  loanOutPlayer,
+  markAllInboxRead,
+  markInboxMessageRead,
+  negotiatePlayerContract,
   promoteAcademyPlayer,
   promoteYouthProspect,
+  recallLoanPlayer,
   releaseAcademyPlayer,
-  renewPlayerContract,
   requestBoardTransferFunds,
+  respondToSponsorDeal,
+  respondToTransferBid,
   scoutAcademyProspect,
   scoutNewAcademyIntake,
   sellSquadPlayer,
@@ -79,7 +87,9 @@ import {
 import type {
   CareerState,
   ClubFacilities,
+  ContractOffer,
   LeagueFixture,
+  StaffMember,
   TicketPriceTier,
   TrainingFocus,
   TrainingIntensity,
@@ -104,6 +114,7 @@ import { TrainingView } from './components/game/TrainingView.tsx';
 import { MainMenuView } from './components/game/MainMenuView.tsx';
 import { SaveGameModal } from './components/game/SaveGameModal.tsx';
 import { LeagueView } from './components/game/LeagueView.tsx';
+import { InboxView } from './components/game/InboxView.tsx';
 
 type AppScreen = 'menu' | 'club-select' | 'career';
 
@@ -111,6 +122,7 @@ type UiScale = 'compact' | 'medium' | 'standard';
 
 type ActiveTab =
   | 'dashboard'
+  | 'inbox'
   | 'squad'
   | 'tactics'
   | 'training'
@@ -132,8 +144,15 @@ export default function App() {
   const [appScreen, setAppScreen] = useState<AppScreen>('menu');
   const [saveSlots, setSaveSlots] = useState<Array<SaveSlotMeta | null>>(() => listSaveSlots());
   const [showSaveModal, setShowSaveModal] = useState<boolean>(false);
+  const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'error' } | null>(null);
   const [tab, setTab] = useState<ActiveTab>('dashboard');
-  const [clubInitialTab, setClubInitialTab] = useState<'board' | 'history' | 'facilities'>('board');
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 3800);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+  const [clubInitialTab, setClubInitialTab] = useState<'board' | 'history' | 'facilities' | 'staff'>('board');
   const [profileStack, setProfileStack] = useState<ProfileEntry[]>([]);
   const [matchActive, setMatchActive] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<EngineViewMode>('3d');
@@ -176,10 +195,27 @@ export default function App() {
     }
   }, [uiScale]);
 
-  // Auto-save career to localStorage on every update
+  // Auto-save career to localStorage (debounced to avoid synchronous JSON stalls during interaction)
+  const latestCareerRef = useRef<CareerState | null>(career);
+  latestCareerRef.current = career;
   useEffect(() => {
-    if (career) saveCareer(career);
+    if (!career) return;
+    const timer = window.setTimeout(() => {
+      saveCareer(career);
+    }, 600);
+    return () => window.clearTimeout(timer);
   }, [career]);
+
+  useEffect(() => {
+    const flushSave = () => {
+      if (latestCareerRef.current) saveCareer(latestCareerRef.current);
+    };
+    window.addEventListener('beforeunload', flushSave);
+    return () => {
+      window.removeEventListener('beforeunload', flushSave);
+      flushSave();
+    };
+  }, []);
 
   // Spawn live match simulation worker once
   useEffect(() => {
@@ -324,6 +360,38 @@ export default function App() {
 
   const handleConfirmMatchResult = () => {
     if (!career || !finishedSummary) return;
+
+    // Extract real live 2D/3D match events so bookings, red cards, goals & knocks impact the career!
+    const yellowCardPlayerIds: string[] = [];
+    const redCardPlayerIds: string[] = [];
+    const goalScorerIdsHome: string[] = [];
+    const goalScorerIdsAway: string[] = [];
+    for (const ev of finishedSummary.events ?? []) {
+      if (!ev.playerId) continue;
+      if (ev.type === 'YELLOW_CARD') yellowCardPlayerIds.push(ev.playerId);
+      else if (ev.type === 'RED_CARD') redCardPlayerIds.push(ev.playerId);
+      else if (ev.type === 'GOAL') {
+        if (ev.team === 'home') goalScorerIdsHome.push(ev.playerId);
+        else goalScorerIdsAway.push(ev.playerId);
+      }
+    }
+
+    // Real match fatigue/impact injury check tied to players who finished exhausted or fouled heavily
+    const injuredPlayerIds: string[] = [];
+    const lastFrame = frameRef.current;
+    if (lastFrame && activeFixture) {
+      for (const fp of lastFrame.players) {
+        if (fp.redCard) continue;
+        const lowStamina = fp.stamina < 38;
+        const risk = lowStamina ? 0.045 : 0.008;
+        // Deterministic pseudo-random based on match seed + player id hash
+        let h = finishedSummary.matchSeed;
+        for (let i = 0; i < fp.id.length; i++) h = (h * 31 + fp.id.charCodeAt(i)) | 0;
+        const roll = (Math.abs(h) % 1000) / 1000;
+        if (roll < risk) injuredPlayerIds.push(fp.id);
+      }
+    }
+
     const resultPayload = activeFixture
       ? {
           fixtureId: activeFixture.id,
@@ -334,6 +402,11 @@ export default function App() {
           homeShots: finishedSummary.stats.home.shots,
           awayShots: finishedSummary.stats.away.shots,
           homePossession: finishedSummary.stats.homePossessionPct,
+          yellowCardPlayerIds,
+          redCardPlayerIds,
+          goalScorerIdsHome,
+          goalScorerIdsAway,
+          injuredPlayerIds,
         }
       : undefined;
 
@@ -572,7 +645,7 @@ export default function App() {
 
   const activeProfile = profileStack.length > 0 ? profileStack[profileStack.length - 1] : null;
 
-  const navigateTab = (nextTab: ActiveTab, clubSub?: 'board' | 'history' | 'facilities') => {
+  const navigateTab = (nextTab: ActiveTab, clubSub?: 'board' | 'history' | 'facilities' | 'staff') => {
     setProfileStack([]);
     if (clubSub) setClubInitialTab(clubSub);
     else if (nextTab === 'club') setClubInitialTab('board');
@@ -604,9 +677,12 @@ export default function App() {
     setProfileStack((prev) => prev.slice(0, -1));
   };
 
+  const unreadInboxCount = (career.inbox ?? []).filter((m) => !m.read).length;
+
   // Strict career sidebar — NO permanent "Live Match" tab!
-  const navItems: Array<{ id: ActiveTab; label: string; icon: typeof LayoutDashboard }> = [
+  const navItems: Array<{ id: ActiveTab; label: string; icon: typeof LayoutDashboard; badge?: number }> = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'inbox', label: 'Inbox', icon: Mail, badge: unreadInboxCount > 0 ? unreadInboxCount : undefined },
     { id: 'squad', label: 'Squad', icon: Users },
     { id: 'tactics', label: 'Tactics', icon: ClipboardList },
     { id: 'training', label: 'Training', icon: Dumbbell },
@@ -620,9 +696,9 @@ export default function App() {
   ];
 
   return (
-    <div className="h-screen overflow-hidden bg-[#0E1A16] text-[#ECF4F0] flex">
+    <div className="h-screen overflow-hidden bg-[#11161A] text-[#E6ECF1] flex">
       {/* Fixed Left Sidebar */}
-      <aside className="w-[196px] shrink-0 h-screen bg-[#10201A] border-r border-[#2A4A3D] flex flex-col justify-between p-2.5 select-none">
+      <aside className="w-[196px] shrink-0 h-screen bg-[#151B20] border-r border-[#2A343D] flex flex-col justify-between p-2.5 select-none">
         <div className="space-y-2.5">
           {/* Brand */}
           <button
@@ -632,7 +708,7 @@ export default function App() {
             <div className="font-display text-2xl font-bold tracking-tight text-white leading-none">
               Touchline Empire
             </div>
-            <div className="text-[11px] text-[#6E8A7E] mt-1 font-mono tabular-nums">
+            <div className="text-[11px] text-[#6A7985] mt-1 font-mono tabular-nums">
               Season {career.season} · Wk {Math.min(career.currentWeek, career.totalWeeks)}/{career.totalWeeks}
             </div>
           </button>
@@ -640,7 +716,7 @@ export default function App() {
           {/* Active Club Card with Custom Crest */}
           <button
             onClick={() => handleOpenClub(userClub.id)}
-            className="w-full text-left bg-[#162922] border border-[#2A4A3D] hover:border-[#22C55E]/60 rounded-lg p-2 flex items-center gap-2.5 transition-colors"
+            className="w-full text-left bg-[#181F25] border border-[#2A343D] hover:border-[#2EA043]/60 rounded-[3px] p-2 flex items-center gap-2.5 transition-colors"
           >
             <ClubLogo
               clubId={userClub.id}
@@ -653,7 +729,7 @@ export default function App() {
               <div className="text-xs font-semibold text-white truncate leading-tight">
                 {userClub.name}
               </div>
-              <div className="text-[10.5px] text-[#A3B8AE] truncate">
+              <div className="text-[10.5px] text-[#94A3B0] truncate">
                 {career.managerName}
               </div>
             </div>
@@ -668,14 +744,21 @@ export default function App() {
                 <button
                   key={item.id}
                   onClick={() => navigateTab(item.id)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-md text-[12.5px] font-medium transition-colors whitespace-nowrap ${
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[2px] text-[12.5px] font-medium transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-[#22C55E]/15 text-white border border-[#22C55E]/40'
-                      : 'text-[#A3B8AE] border border-transparent hover:text-white hover:bg-[#162922]'
+                      ? 'bg-[#202F2A] text-[#E6ECF1] font-semibold'
+                      : 'text-[#94A3B0] hover:text-[#E6ECF1] hover:bg-[#1C242B]'
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#22C55E]' : 'text-[#6E8A7E]'}`} />
-                  {item.label}
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#3FB950]' : 'text-[#6A7985]'}`} />
+                    {item.label}
+                  </span>
+                  {item.badge !== undefined && (
+                    <span className="px-1.5 py-0 text-[10px] font-bold tabular-nums rounded-[2px] bg-[#238636] text-white leading-4">
+                      {item.badge}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -683,10 +766,10 @@ export default function App() {
         </div>
 
         {/* Bottom Matchday Action & Club Switcher */}
-        <div className="space-y-2 pt-3 border-t border-[#2A4A3D]">
+        <div className="space-y-1.5 pt-2.5 border-t border-[#2A343D]">
           <button
             onClick={primaryAction.onClick}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-[#22C55E] text-[#052010] rounded-md hover:bg-[#4ADE80] transition-colors whitespace-nowrap"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold bg-[#238636] text-white rounded-[2px] hover:bg-[#2EA043] transition-colors whitespace-nowrap"
           >
             {primaryAction.icon}
             {primaryAction.label}
@@ -697,16 +780,16 @@ export default function App() {
               setSaveSlots(listSaveSlots());
               setShowSaveModal(true);
             }}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#162922] border border-[#2A4A3D] text-[#D8E6DF] rounded-md hover:border-[#22C55E] hover:text-white transition-colors whitespace-nowrap"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#181F25] border border-[#2A343D] text-[#C9D3DC] rounded-[2px] hover:border-[#3B4854] hover:text-white transition-colors whitespace-nowrap"
           >
-            <Save className="w-3.5 h-3.5 text-[#22C55E]" />
+            <Save className="w-3.5 h-3.5 text-[#3FB950]" />
             Save Game
           </button>
 
           <div className="grid grid-cols-2 gap-1.5">
             <button
               onClick={handleOpenClubSelect}
-              className="inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium bg-[#162922] border border-[#2A4A3D] text-[#D8E6DF] rounded-md hover:border-[#3F6A58] hover:text-white transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium bg-[#181F25] border border-[#2A343D] text-[#C9D3DC] rounded-[2px] hover:border-[#3B4854] hover:text-white transition-colors whitespace-nowrap"
             >
               <Shield className="w-3 h-3" />
               Clubs
@@ -718,16 +801,16 @@ export default function App() {
                 setSaveSlots(listSaveSlots());
                 setAppScreen('menu');
               }}
-              className="inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium bg-[#162922] border border-[#2A4A3D] text-[#D8E6DF] rounded-md hover:border-[#3F6A58] hover:text-white transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium bg-[#181F25] border border-[#2A343D] text-[#C9D3DC] rounded-[2px] hover:border-[#3B4854] hover:text-white transition-colors whitespace-nowrap"
             >
               <Home className="w-3 h-3" />
               Menu
             </button>
           </div>
 
-          <div className="flex items-center justify-between gap-1 px-1 pt-0.5 text-[10px] text-[#6E8A7E]">
+          <div className="flex items-center justify-between gap-1 px-1 pt-0.5 text-[10px] text-[#6A7985]">
             <span>UI Scale</span>
-            <div className="flex items-center gap-0.5 p-0.5 bg-[#0E1A16] border border-[#2A4A3D] rounded">
+            <div className="flex items-center gap-0.5 p-0.5 bg-[#11161A] border border-[#2A343D] rounded">
               {(
                 [
                   { id: 'compact', label: 'S' },
@@ -741,8 +824,8 @@ export default function App() {
                   title={`${sc.id[0].toUpperCase()}${sc.id.slice(1)} UI scale`}
                   className={`px-1.5 py-0.5 font-mono text-[9.5px] rounded transition-colors ${
                     uiScale === sc.id
-                      ? 'bg-[#22C55E] text-[#052010] font-bold'
-                      : 'text-[#A3B8AE] hover:text-white'
+                      ? 'bg-[#238636] text-white font-bold'
+                      : 'text-[#94A3B0] hover:text-white'
                   }`}
                 >
                   {sc.label}
@@ -751,14 +834,14 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center justify-between px-1 pt-0.5 text-[10.5px] text-[#6E8A7E]">
+          <div className="flex items-center justify-between px-1 pt-0.5 text-[10.5px] text-[#6A7985]">
             <span className="inline-flex items-center gap-1">
               <Calendar className="w-3 h-3" />
               Saved locally
             </span>
             <button
               onClick={handleResetCareer}
-              className="text-[#A3B8AE] hover:text-[#FCA5A5] transition-colors whitespace-nowrap"
+              className="text-[#94A3B0] hover:text-[#FCA5A5] transition-colors whitespace-nowrap"
             >
               Reset
             </button>
@@ -767,7 +850,7 @@ export default function App() {
       </aside>
 
       {/* Main Single-Screen Content Viewport */}
-      <main className="flex-1 min-w-0 h-screen overflow-hidden flex flex-col p-3">
+      <main className="flex-1 min-w-0 h-screen overflow-hidden flex flex-col p-2">
         {activeProfile?.kind === 'club' && (
           <ClubProfileView
             career={career}
@@ -784,10 +867,10 @@ export default function App() {
             playerId={activeProfile.id}
             onBack={handleProfileBack}
             onOpenClub={handleOpenClub}
-            onRenewContract={(playerId) => {
-              const res = renewPlayerContract(career, playerId);
-              if (!res.error) setCareer(res.state);
-              return { error: res.error };
+            onNegotiateContract={(playerId: string, offer: ContractOffer, round: number) => {
+              const res = negotiatePlayerContract(career, playerId, offer, round);
+              if (res.outcome === 'accepted' || res.outcome === 'rejected') setCareer(res.state);
+              return res;
             }}
             onBuyListing={(listingId) => {
               const res = buyTransferPlayer(career, listingId);
@@ -796,6 +879,16 @@ export default function App() {
             }}
             onPromoteAcademy={(playerId) => {
               const res = promoteAcademyPlayer(career, playerId);
+              if (!res.error) setCareer(res.state);
+              return { error: res.error };
+            }}
+            onLoanPlayer={(playerId) => {
+              const res = loanOutPlayer(career, playerId);
+              if (!res.error) setCareer(res.state);
+              return { error: res.error, clubName: res.clubName };
+            }}
+            onRecallLoan={(playerId) => {
+              const res = recallLoanPlayer(career, playerId);
               if (!res.error) setCareer(res.state);
               return { error: res.error };
             }}
@@ -819,17 +912,48 @@ export default function App() {
           />
         )}
 
+        {!activeProfile && tab === 'inbox' && (
+          <InboxView
+            career={career}
+            onMarkRead={(msgId) => setCareer((prev) => (prev ? markInboxMessageRead(prev, msgId) : prev))}
+            onMarkAllRead={() => setCareer((prev) => (prev ? markAllInboxRead(prev) : prev))}
+            onRespondBid={(bidId, action, counterFee) => {
+              const res = respondToTransferBid(career, bidId, action, counterFee);
+              setCareer(res.state);
+              setToast({ text: res.message, tone: res.error ? 'error' : 'ok' });
+            }}
+            onRespondSponsor={(dealId, accept) => {
+              const res = respondToSponsorDeal(career, dealId, accept);
+              setCareer(res.state);
+              setToast({ text: res.message, tone: res.error ? 'error' : 'ok' });
+            }}
+            onOpenPlayer={handleOpenPlayer}
+            onOpenClub={handleOpenClub}
+            onNavigateFinances={() => navigateTab('finances')}
+          />
+        )}
+
         {!activeProfile && tab === 'squad' && (
           <SquadHubView
             career={career}
             onSwapPlayers={handleSwapPlayers}
-            onRenewContract={(playerId) => {
-              const res = renewPlayerContract(career, playerId);
-              if (!res.error) setCareer(res.state);
-              return { error: res.error };
+            onNegotiateContract={(playerId: string, offer: ContractOffer, round: number) => {
+              const res = negotiatePlayerContract(career, playerId, offer, round);
+              if (res.outcome === 'accepted' || res.outcome === 'rejected') setCareer(res.state);
+              return res;
             }}
             onPromoteYouth={() => {
               const res = promoteYouthProspect(career);
+              if (!res.error) setCareer(res.state);
+              return { error: res.error };
+            }}
+            onLoanPlayer={(playerId) => {
+              const res = loanOutPlayer(career, playerId);
+              if (!res.error) setCareer(res.state);
+              return { error: res.error, clubName: res.clubName };
+            }}
+            onRecallLoan={(playerId) => {
+              const res = recallLoanPlayer(career, playerId);
               if (!res.error) setCareer(res.state);
               return { error: res.error };
             }}
@@ -851,8 +975,13 @@ export default function App() {
               homeSquad={buildEngineSquad(userClub)}
               homeTactic={userClub.tactic}
               hideOpponent={true}
-              benchPlayers={userClub.players.filter((p) => !p.isStarter)}
+              benchPlayers={userClub.players.filter((p) => !p.isStarter && !p.loanOutClubName)}
+              allPlayers={userClub.players}
               playerRatings={Object.fromEntries(userClub.players.map((p) => [p.id, p.overall]))}
+              defaultFormation={userClub.defaultFormation}
+              season={career.season}
+              currentWeek={career.currentWeek}
+              totalWeeks={career.totalWeeks}
               onSwapSub={handleSwapPlayers}
               onOpenPlayer={handleOpenPlayer}
               onUpdateTactic={(side, next) => {
@@ -932,6 +1061,7 @@ export default function App() {
             career={career}
             onAdjustBudget={(delta) => setCareer(adjustBudgetAllocation(career, delta))}
             onChangeTicketTier={(tier: TicketPriceTier) => setCareer(setTicketPriceTier(career, tier))}
+            onOpenInbox={() => navigateTab('inbox')}
           />
         )}
 
@@ -950,6 +1080,11 @@ export default function App() {
               const res = requestBoardTransferFunds(career);
               if (!res.error) setCareer(res.state);
               return { error: res.error, granted: res.granted };
+            }}
+            onHireStaff={(candidate: StaffMember) => {
+              const res = hireStaffMember(career, candidate);
+              if (!res.error) setCareer(res.state);
+              return { error: res.error };
             }}
           />
         )}
@@ -971,7 +1106,7 @@ export default function App() {
         {!activeProfile && tab === 'matchday' && matchActive && activeHomeSquad && activeAwaySquad && activeHomeTactic && activeAwayTactic && (
           <div className="h-full min-h-0 flex flex-col gap-2.5 overflow-hidden">
             {/* Scoreboard */}
-            <div className="shrink-0 bg-[#162922] border border-[#2A4A3D] rounded-lg px-4 py-2 flex flex-wrap items-center justify-between gap-3">
+            <div className="shrink-0 bg-[#181F25] border border-[#2A343D] rounded-[3px] px-4 py-2 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <ClubLogo
                   clubId={homeClubMeta?.id}
@@ -983,12 +1118,12 @@ export default function App() {
                 <div className="min-w-0">
                   <button
                     onClick={() => homeClubMeta && handleOpenClub(homeClubMeta.id)}
-                    className="font-display text-xl font-semibold text-white hover:text-[#4ADE80] transition-colors leading-none truncate block text-left"
+                    className="font-display text-xl font-semibold text-white hover:text-[#3FB950] transition-colors leading-none truncate block text-left"
                   >
                     {activeHomeSquad.name}
                   </button>
                   {activeFixture && userIsHome && (
-                    <div className="text-[10.5px] font-mono text-[#A3B8AE] mt-0.5">
+                    <div className="text-[10.5px] font-mono text-[#94A3B0] mt-0.5">
                       {activeHomeTactic.formation}
                     </div>
                   )}
@@ -1000,10 +1135,10 @@ export default function App() {
                   {st?.home.goals ?? 0} – {st?.away.goals ?? 0}
                 </span>
                 <div className="text-left">
-                  <div className="font-mono text-xs font-semibold tabular-nums text-[#22C55E] leading-tight">
+                  <div className="font-mono text-xs font-semibold tabular-nums text-[#2EA043] leading-tight">
                     {minStr}
                   </div>
-                  <div className="font-mono text-[10px] text-[#A3B8AE] uppercase leading-tight">
+                  <div className="font-mono text-[10px] text-[#94A3B0] uppercase leading-tight">
                     {activeFixture
                       ? `WK ${activeFixture.week} · ${(hudFrame?.phase ?? 'KICK_OFF').replace(/_/g, ' ')}`
                       : 'REPLAY'}
@@ -1016,12 +1151,12 @@ export default function App() {
                   <div className="text-right min-w-0">
                     <button
                       onClick={() => awayClubMeta && handleOpenClub(awayClubMeta.id)}
-                      className="font-display text-xl font-semibold text-white hover:text-[#4ADE80] transition-colors leading-none truncate block ml-auto text-right"
+                      className="font-display text-xl font-semibold text-white hover:text-[#3FB950] transition-colors leading-none truncate block ml-auto text-right"
                     >
                       {activeAwaySquad.name}
                     </button>
                     {activeFixture && !userIsHome && (
-                      <div className="text-[10.5px] font-mono text-[#A3B8AE] mt-0.5">
+                      <div className="text-[10.5px] font-mono text-[#94A3B0] mt-0.5">
                         {activeAwayTactic.formation}
                       </div>
                     )}
@@ -1035,13 +1170,13 @@ export default function App() {
                   />
                 </div>
 
-                <div className="h-6 w-px bg-[#2A4A3D]" />
+                <div className="h-6 w-px bg-[#2A343D]" />
 
-                <div className="flex items-center gap-0.5 p-0.5 bg-[#0E1A16] border border-[#2A4A3D] rounded-md">
+                <div className="flex items-center gap-0.5 p-0.5 bg-[#11161A] border border-[#2A343D] rounded-[2px]">
                   <button
                     onClick={() => setViewMode('2d')}
                     className={`px-2 py-1 text-[11px] font-mono font-semibold rounded transition-colors ${
-                      viewMode === '2d' ? 'bg-[#22C55E] text-[#052010]' : 'text-[#A3B8AE] hover:text-white'
+                      viewMode === '2d' ? 'bg-[#238636] text-white' : 'text-[#94A3B0] hover:text-white'
                     }`}
                   >
                     2D
@@ -1049,7 +1184,7 @@ export default function App() {
                   <button
                     onClick={() => setViewMode('3d')}
                     className={`px-2 py-1 text-[11px] font-mono font-semibold rounded transition-colors ${
-                      viewMode === '3d' ? 'bg-[#22C55E] text-[#052010]' : 'text-[#A3B8AE] hover:text-white'
+                      viewMode === '3d' ? 'bg-[#238636] text-white' : 'text-[#94A3B0] hover:text-white'
                     }`}
                   >
                     3D
@@ -1060,20 +1195,20 @@ export default function App() {
 
             {/* Post-Match Result Banner */}
             {finishedSummary && (
-              <div className="shrink-0 bg-[#162922] border border-[#22C55E] rounded-lg px-4 py-2 flex flex-wrap items-center justify-between gap-3">
+              <div className="shrink-0 bg-[#181F25] border border-[#2EA043] rounded-[3px] px-4 py-2 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3 text-xs">
-                  <span className="font-semibold text-[#4ADE80]">Full Time</span>
+                  <span className="font-semibold text-[#3FB950]">Full Time</span>
                   <span className="font-display text-lg font-bold text-white">
                     {activeHomeSquad.shortName} {finishedSummary.scoreHome} – {finishedSummary.scoreAway} {activeAwaySquad.shortName}
                   </span>
-                  <span className="font-mono text-[#A3B8AE] tabular-nums hidden sm:inline">
+                  <span className="font-mono text-[#94A3B0] tabular-nums hidden sm:inline">
                     xG {finishedSummary.stats.home.xG.toFixed(2)}–{finishedSummary.stats.away.xG.toFixed(2)} · Shots {finishedSummary.stats.home.shots}–{finishedSummary.stats.away.shots}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     onClick={handleSaveRecord}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-[#0E1A16] border border-[#2A4A3D] text-[#D8E6DF] rounded hover:border-[#22C55E] hover:text-white transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-[#11161A] border border-[#2A343D] text-[#C9D3DC] rounded hover:border-[#2EA043] hover:text-white transition-colors whitespace-nowrap"
                   >
                     <Save className="w-3.5 h-3.5" />
                     Save Replay
@@ -1081,7 +1216,7 @@ export default function App() {
                   {activeFixture ? (
                     <button
                       onClick={handleConfirmMatchResult}
-                      className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold bg-[#22C55E] text-[#052010] rounded hover:bg-[#4ADE80] transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold bg-[#238636] text-white rounded hover:bg-[#3FB950] transition-colors whitespace-nowrap"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Confirm Result &amp; Advance
@@ -1089,7 +1224,7 @@ export default function App() {
                   ) : (
                     <button
                       onClick={handleCloseReplay}
-                      className="px-3 py-1 text-xs font-semibold bg-[#22C55E] text-[#052010] rounded hover:bg-[#4ADE80] transition-colors whitespace-nowrap"
+                      className="px-3 py-1 text-xs font-semibold bg-[#238636] text-white rounded hover:bg-[#3FB950] transition-colors whitespace-nowrap"
                     >
                       Close Replay
                     </button>
@@ -1126,11 +1261,11 @@ export default function App() {
             </div>
 
             {/* Compact Playback Dock */}
-            <div className="shrink-0 bg-[#162922] border border-[#2A4A3D] rounded-lg px-3.5 py-2 flex flex-wrap items-center justify-between gap-3">
+            <div className="shrink-0 bg-[#181F25] border border-[#2A343D] rounded-[3px] px-3.5 py-2 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={handleTogglePlay}
-                  className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold bg-[#22C55E] text-[#052010] rounded hover:bg-[#4ADE80] transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold bg-[#238636] text-white rounded hover:bg-[#3FB950] transition-colors whitespace-nowrap"
                 >
                   {isRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                   {isRunning ? 'Pause' : finishedSummary ? 'Replay' : 'Play'}
@@ -1138,13 +1273,13 @@ export default function App() {
                 <button
                   onClick={() => workerRef.current?.postMessage({ type: 'STEP_ONE' })}
                   title="Step 1 tick (0.1s)"
-                  className="p-1.5 bg-[#0E1A16] border border-[#2A4A3D] text-[#D8E6DF] rounded hover:border-[#22C55E] hover:text-white transition-colors"
+                  className="p-1.5 bg-[#11161A] border border-[#2A343D] text-[#C9D3DC] rounded hover:border-[#2EA043] hover:text-white transition-colors"
                 >
                   <StepForward className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => workerRef.current?.postMessage({ type: 'INSTANT_FINISH' })}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-[#0E1A16] border border-[#2A4A3D] text-[#D8E6DF] rounded hover:border-[#22C55E] hover:text-white transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-[#11161A] border border-[#2A343D] text-[#C9D3DC] rounded hover:border-[#2EA043] hover:text-white transition-colors whitespace-nowrap"
                 >
                   <FastForward className="w-3.5 h-3.5" />
                   Finish
@@ -1164,7 +1299,7 @@ export default function App() {
                       false
                     )
                   }
-                  className="p-1.5 bg-[#0E1A16] border border-[#2A4A3D] text-[#D8E6DF] rounded hover:border-[#22C55E] hover:text-white transition-colors"
+                  className="p-1.5 bg-[#11161A] border border-[#2A343D] text-[#C9D3DC] rounded hover:border-[#2EA043] hover:text-white transition-colors"
                   title="Restart match"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
@@ -1177,7 +1312,7 @@ export default function App() {
                     key={sp}
                     onClick={() => handleSpeedChange(sp)}
                     className={`px-1.5 py-0.5 text-[11px] font-mono rounded transition-colors ${
-                      speed === sp ? 'bg-[#22C55E]/20 text-[#22C55E] font-semibold' : 'text-[#A3B8AE] hover:text-white'
+                      speed === sp ? 'bg-[#2EA043]/20 text-[#2EA043] font-semibold' : 'text-[#94A3B0] hover:text-white'
                     }`}
                   >
                     {sp}×
@@ -1198,7 +1333,7 @@ export default function App() {
                 </div>
               )}
 
-              <div className="flex items-center gap-3 text-[11px] text-[#D8E6DF]">
+              <div className="flex items-center gap-3 text-[11px] text-[#C9D3DC]">
                 <label className="inline-flex items-center gap-1 cursor-pointer whitespace-nowrap">
                   <input type="checkbox" checked={showOffsideLines} onChange={(e) => setShowOffsideLines(e.target.checked)} />
                   Offside
@@ -1209,7 +1344,7 @@ export default function App() {
                 </label>
                 <button
                   onClick={() => setTab('tactics')}
-                  className="px-2 py-0.5 bg-[#0E1A16] border border-[#2A4A3D] text-[#D8E6DF] rounded hover:border-[#22C55E] hover:text-white transition-colors whitespace-nowrap"
+                  className="px-2 py-0.5 bg-[#11161A] border border-[#2A343D] text-[#C9D3DC] rounded hover:border-[#2EA043] hover:text-white transition-colors whitespace-nowrap"
                 >
                   Tactics
                 </button>
@@ -1230,6 +1365,18 @@ export default function App() {
           onDeleteSlot={handleDeleteSaveSlot}
         />
       )}
+
+      {toast && (
+        <div
+          className={`fixed top-3 right-3 z-50 px-3.5 py-2 text-[12px] font-semibold rounded-[2px] border shadow-lg max-w-sm ${
+            toast.tone === 'error'
+              ? 'bg-[#2A191C] border-rose-500/50 text-rose-200'
+              : 'bg-[#182620] border-[#238636]/70 text-[#E6EDF3]'
+          }`}
+        >
+          {toast.text}
+        </div>
+      )}
     </div>
   );
 }
@@ -1237,9 +1384,9 @@ export default function App() {
 function StatInline({ label, h, a }: { label: string; h: string; a: string }) {
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap">
-      <span className="text-[#6E8A7E] font-sans text-[10px]">{label}</span>
+      <span className="text-[#6A7985] font-sans text-[10px]">{label}</span>
       <span className="text-[#F87171]">{h}</span>
-      <span className="text-[#3F6A58]">/</span>
+      <span className="text-[#3B4854]">/</span>
       <span className="text-[#60A5FA]">{a}</span>
     </span>
   );

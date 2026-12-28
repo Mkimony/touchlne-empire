@@ -737,7 +737,7 @@ export function buildStadiumWorld(
   }
 
   // Touchline Empire original LED perimeter boards (no third-party trademarks)
-  const boardTexA = trackTex(makeBrandBoardTexture('#0B1626', '#22C55E', 'TOUCHLINE EMPIRE', '10 HZ DETERMINISTIC ENGINE', anisotropy));
+  const boardTexA = trackTex(makeBrandBoardTexture('#0B1626', '#2EA043', 'TOUCHLINE EMPIRE', '10 HZ DETERMINISTIC ENGINE', anisotropy));
   const boardTexB = trackTex(makeBrandBoardTexture('#0D3B66', '#38BDF8', 'TACTICAL LAB LIVE', 'MIRRORED CALIBRATION SERIES', anisotropy));
   const boardMats = [
     trackMat(new THREE.MeshBasicMaterial({ map: boardTexA })),

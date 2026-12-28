@@ -201,7 +201,7 @@ function contrastText(hex: number): string {
   const r = (hex >> 16) & 255;
   const g = (hex >> 8) & 255;
   const b = hex & 255;
-  return r * 0.299 + g * 0.587 + b * 0.114 > 148 ? '#0E1A16' : '#F8FAFC';
+  return r * 0.299 + g * 0.587 + b * 0.114 > 148 ? '#11161A' : '#F8FAFC';
 }
 
 function makeKitNumberTexture(num: number, jerseyHex: number): THREE.CanvasTexture {

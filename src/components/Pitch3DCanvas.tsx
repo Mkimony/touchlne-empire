@@ -589,22 +589,22 @@ export function Pitch3DCanvas({
   }, [frameRef, prevFrameRef, lastFrameTimeRef]);
 
   return (
-    <div className="relative w-full h-full min-h-[240px] bg-[#0E1A16] rounded-lg overflow-hidden border border-[#2A4A3D]">
+    <div className="relative w-full h-full min-h-[240px] bg-[#11161A] rounded-lg overflow-hidden border border-[#2A343D]">
       {/* Isolated WebGL mount container */}
       <div ref={mountRef} className="w-full h-full" />
 
       {/* Minimal top-left static engine label */}
-      <div className="pointer-events-none absolute top-3 left-3 px-2.5 py-1 rounded bg-[#0E1A16]/88 border border-[#2A4A3D] text-[11px] font-mono text-[#D8E6DF]">
+      <div className="pointer-events-none absolute top-3 left-3 px-2.5 py-1 rounded bg-[#11161A]/88 border border-[#2A343D] text-[11px] font-mono text-[#C9D3DC]">
         3D Stadium · {cameraMode.toUpperCase()}
       </div>
 
       {/* Always-accessible top-right live camera zoom bar */}
-      <div className="absolute top-3 right-3 flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#0E1A16]/90 border border-[#2A4A3D] text-[11px] font-mono text-[#D8E6DF]">
+      <div className="absolute top-3 right-3 flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#11161A]/90 border border-[#2A343D] text-[11px] font-mono text-[#C9D3DC]">
         <button
           onClick={() => applyZoom(camZoom - 0.2)}
           title="Zoom out"
           aria-label="Zoom out"
-          className="p-0.5 rounded hover:bg-[#1F382E] text-[#D8E6DF] hover:text-white transition-colors"
+          className="p-0.5 rounded hover:bg-[#202830] text-[#C9D3DC] hover:text-white transition-colors"
         >
           <ZoomOut className="w-3.5 h-3.5" />
         </button>
@@ -616,20 +616,20 @@ export function Pitch3DCanvas({
           value={camZoom}
           onChange={(e) => applyZoom(parseFloat(e.target.value))}
           aria-label="Camera zoom"
-          className="w-20 h-1.5 accent-[#22C55E] cursor-pointer"
+          className="w-20 h-1.5 accent-[#2EA043] cursor-pointer"
         />
         <button
           onClick={() => applyZoom(camZoom + 0.2)}
           title="Zoom in"
           aria-label="Zoom in"
-          className="p-0.5 rounded hover:bg-[#1F382E] text-[#D8E6DF] hover:text-white transition-colors"
+          className="p-0.5 rounded hover:bg-[#202830] text-[#C9D3DC] hover:text-white transition-colors"
         >
           <ZoomIn className="w-3.5 h-3.5" />
         </button>
         <button
           onClick={() => applyZoom(1.0)}
           title="Reset zoom to 1.0x"
-          className="px-1.5 py-0.5 rounded hover:bg-[#1F382E] text-[#22C55E] min-w-[38px] text-center"
+          className="px-1.5 py-0.5 rounded hover:bg-[#202830] text-[#2EA043] min-w-[38px] text-center"
         >
           {camZoom.toFixed(1)}x
         </button>
@@ -639,14 +639,14 @@ export function Pitch3DCanvas({
       <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex flex-col items-center">
         <button
           onClick={() => setDockOpen((v) => !v)}
-          className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-mono uppercase bg-[#0E1A16]/90 border border-b-0 border-[#2A4A3D] rounded-t-md text-[#A3B8AE] hover:text-white transition-colors"
+          className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-mono uppercase bg-[#11161A]/90 border border-b-0 border-[#2A343D] rounded-t-md text-[#94A3B0] hover:text-white transition-colors"
         >
           {dockOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
           {dockOpen ? 'Hide 3D Controls' : '3D Controls'}
         </button>
 
         {dockOpen && (
-          <div className="flex flex-wrap items-center justify-center gap-3 px-3 py-1.5 bg-[#0E1A16]/92 border border-[#2A4A3D] rounded-lg text-[11px] whitespace-nowrap">
+          <div className="flex flex-wrap items-center justify-center gap-3 px-3 py-1.5 bg-[#11161A]/92 border border-[#2A343D] rounded-lg text-[11px] whitespace-nowrap">
             <div className="flex items-center gap-1">
               {(['broadcast', 'tactical', 'follow', 'orbit'] as CameraMode[]).map((m) => (
                 <button
@@ -654,8 +654,8 @@ export function Pitch3DCanvas({
                   onClick={() => setCameraMode(m)}
                   className={`px-2 py-1 rounded font-medium capitalize transition-colors ${
                     cameraMode === m
-                      ? 'bg-[#22C55E] text-[#052010]'
-                      : 'text-[#D8E6DF] hover:text-white hover:bg-[#1F382E]'
+                      ? 'bg-[#238636] text-white'
+                      : 'text-[#C9D3DC] hover:text-white hover:bg-[#202830]'
                   }`}
                 >
                   {m}
@@ -663,7 +663,7 @@ export function Pitch3DCanvas({
               ))}
             </div>
 
-            <span className="h-4 w-px bg-[#2A4A3D]" />
+            <span className="h-4 w-px bg-[#2A343D]" />
 
             <div className="flex items-center gap-1">
               {(
@@ -681,8 +681,8 @@ export function Pitch3DCanvas({
                     title={w.label}
                     className={`inline-flex items-center gap-1 px-2 py-1 rounded transition-colors ${
                       weather === w.id
-                        ? 'bg-[#1F382E] text-[#22C55E] border border-[#22C55E]/40'
-                        : 'text-[#A3B8AE] hover:text-white border border-transparent'
+                        ? 'bg-[#202830] text-[#2EA043] border border-[#2EA043]/40'
+                        : 'text-[#94A3B0] hover:text-white border border-transparent'
                     }`}
                   >
                     <Icon className="w-3 h-3" />

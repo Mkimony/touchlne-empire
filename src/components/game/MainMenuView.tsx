@@ -30,7 +30,7 @@ export function MainMenuView({
   const hasAnySlot = saveSlots.some(Boolean);
 
   return (
-    <div className="h-screen w-screen overflow-hidden relative bg-[#0E1A16] text-[#ECF4F0] flex items-center justify-center">
+    <div className="h-screen w-screen overflow-hidden relative bg-[#11161A] text-[#E6ECF1] flex items-center justify-center">
       {/* Full-bleed dark stadium background */}
       {!imgFailed ? (
         <img
@@ -41,24 +41,24 @@ export function MainMenuView({
           className="absolute inset-0 w-full h-full object-cover opacity-45"
         />
       ) : (
-        <div className="absolute inset-0 bg-gradient-to-br from-[#0F241D] via-[#0E1A16] to-[#162922]" />
+        <div className="absolute inset-0 bg-gradient-to-br from-[#141B20] via-[#11161A] to-[#181F25]" />
       )}
-      <div className="absolute inset-0 bg-gradient-to-t from-[#0E1A16] via-[#0E1A16]/70 to-[#0E1A16]/55" />
-      <div className="absolute inset-0 bg-gradient-to-r from-[#0E1A16]/95 via-[#0E1A16]/60 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-t from-[#11161A] via-[#11161A]/70 to-[#11161A]/55" />
+      <div className="absolute inset-0 bg-gradient-to-r from-[#11161A]/95 via-[#11161A]/60 to-transparent" />
 
       {/* Centered Single-Screen Menu Layout */}
       <div className="relative z-10 w-full max-w-[1040px] px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
         {/* Left: Brand Title & Actions */}
         <div className="lg:col-span-7 space-y-6">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-[0.2em] text-[#22C55E]">
+            <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-[0.2em] text-[#2EA043]">
               <Trophy className="w-3.5 h-3.5" />
               Football Management Simulation
             </div>
             <h1 className="font-display text-6xl sm:text-7xl font-bold tracking-tight text-white leading-[0.95]">
               Touchline Empire
             </h1>
-            <p className="text-sm text-[#D8E6DF]/85 max-w-[44ch] leading-relaxed">
+            <p className="text-sm text-[#C9D3DC]/85 max-w-[44ch] leading-relaxed">
               Build your club, shape custom tactics on the pitch, manage training and transfers, and watch every matchday unfold in real time.
             </p>
           </div>
@@ -67,7 +67,7 @@ export function MainMenuView({
             {career && activeClub && (
               <button
                 onClick={onContinue}
-                className="w-full px-4 py-3 rounded-lg bg-[#22C55E] hover:bg-[#4ADE80] text-[#052010] transition-colors flex items-center justify-between gap-3 shadow-lg"
+                className="w-full px-4 py-3 rounded-[3px] bg-[#238636] hover:bg-[#2EA043] text-white transition-colors flex items-center justify-between gap-3 shadow-md"
               >
                 <span className="inline-flex items-center gap-2.5 font-semibold text-sm">
                   <Play className="w-4 h-4 fill-current" />
@@ -81,30 +81,30 @@ export function MainMenuView({
 
             <button
               onClick={onNewCareer}
-              className={`w-full px-4 py-3 rounded-lg border transition-colors flex items-center justify-between gap-3 ${
+              className={`w-full px-4 py-3 rounded-[3px] border transition-colors flex items-center justify-between gap-3 ${
                 career
-                  ? 'bg-[#162922]/90 border-[#2A4A3D] hover:border-[#22C55E] text-white'
-                  : 'bg-[#22C55E] border-[#22C55E] hover:bg-[#4ADE80] text-[#052010] shadow-lg'
+                  ? 'bg-[#181F25]/90 border-[#2A343D] hover:border-[#2EA043] text-white'
+                  : 'bg-[#2EA043] border-[#2EA043] hover:bg-[#3FB950] text-[#FFFFFF] shadow-md'
               }`}
             >
               <span className="inline-flex items-center gap-2.5 font-semibold text-sm">
                 <PlusCircle className="w-4 h-4" />
                 New Career
               </span>
-              <span className={`font-mono text-[11px] ${career ? 'text-[#A3B8AE]' : 'opacity-80'}`}>
+              <span className={`font-mono text-[11px] ${career ? 'text-[#94A3B0]' : 'opacity-80'}`}>
                 12 Clubs
               </span>
             </button>
 
             <button
               onClick={() => setShowLoadModal(true)}
-              className="w-full px-4 py-3 rounded-lg bg-[#162922]/90 border border-[#2A4A3D] hover:border-[#22C55E] text-white transition-colors flex items-center justify-between gap-3"
+              className="w-full px-4 py-3 rounded-[3px] bg-[#181F25]/90 border border-[#2A343D] hover:border-[#2EA043] text-white transition-colors flex items-center justify-between gap-3"
             >
               <span className="inline-flex items-center gap-2.5 font-semibold text-sm">
-                <FolderOpen className="w-4 h-4 text-[#22C55E]" />
+                <FolderOpen className="w-4 h-4 text-[#2EA043]" />
                 Load Game
               </span>
-              <span className="font-mono text-[11px] text-[#A3B8AE]">
+              <span className="font-mono text-[11px] text-[#94A3B0]">
                 {saveSlots.filter(Boolean).length}/{saveSlots.length} Slots
               </span>
             </button>
@@ -114,8 +114,8 @@ export function MainMenuView({
         {/* Right: Active Career Card Preview (only when a career exists) */}
         <div className="lg:col-span-5 hidden lg:block">
           {career && activeClub ? (
-            <div className="bg-[#10201A]/85 backdrop-blur-sm border border-[#2A4A3D] rounded-xl p-5 space-y-4 shadow-2xl">
-              <div className="text-[10.5px] font-mono uppercase tracking-wider text-[#A3B8AE]">
+            <div className="bg-[#151B20]/85 backdrop-blur-sm border border-[#2A343D] rounded-[3px] p-5 space-y-4 shadow-md">
+              <div className="text-[10.5px] font-mono uppercase tracking-wider text-[#94A3B0]">
                 Latest Save
               </div>
               <div className="flex items-center gap-3.5">
@@ -130,38 +130,38 @@ export function MainMenuView({
                   <div className="font-display text-2xl font-bold text-white leading-tight truncate">
                     {activeClub.name}
                   </div>
-                  <div className="text-xs text-[#A3B8AE] truncate">
+                  <div className="text-xs text-[#94A3B0] truncate">
                     Manager: {career.managerName}
                   </div>
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-2 pt-3 border-t border-[#2A4A3D] font-mono text-xs tabular-nums">
+              <div className="grid grid-cols-3 gap-2 pt-3 border-t border-[#2A343D] font-mono text-xs tabular-nums">
                 <div>
-                  <div className="text-[10px] text-[#6E8A7E] font-sans">Season</div>
+                  <div className="text-[10px] text-[#6A7985] font-sans">Season</div>
                   <div className="text-white font-semibold">{career.season}</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[#6E8A7E] font-sans">Matchweek</div>
+                  <div className="text-[10px] text-[#6A7985] font-sans">Matchweek</div>
                   <div className="text-white font-semibold">
                     {Math.min(career.currentWeek, career.totalWeeks)}/{career.totalWeeks}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-[#6E8A7E] font-sans">Formation</div>
-                  <div className="text-[#22C55E] font-semibold">{activeClub.tactic.formation}</div>
+                  <div className="text-[10px] text-[#6A7985] font-sans">Formation</div>
+                  <div className="text-[#2EA043] font-semibold">{activeClub.tactic.formation}</div>
                 </div>
               </div>
               {hasAnySlot && (
                 <button
                   onClick={() => setShowLoadModal(true)}
-                  className="w-full py-1.5 text-[11px] font-medium text-[#D8E6DF] bg-[#162922] border border-[#2A4A3D] rounded hover:border-[#22C55E] hover:text-white transition-colors"
+                  className="w-full py-1.5 text-[11px] font-medium text-[#C9D3DC] bg-[#181F25] border border-[#2A343D] rounded hover:border-[#2EA043] hover:text-white transition-colors"
                 >
                   Browse All Save Slots
                 </button>
               )}
             </div>
           ) : (
-            <div className="bg-[#10201A]/70 backdrop-blur-sm border border-[#2A4A3D] rounded-xl p-5 space-y-2.5 text-xs text-[#A3B8AE]">
+            <div className="bg-[#151B20]/70 backdrop-blur-sm border border-[#2A343D] rounded-[3px] p-5 space-y-2.5 text-xs text-[#94A3B0]">
               <div className="font-display text-xl font-bold text-white">Ready to kick off?</div>
               <p className="leading-relaxed">
                 Choose from 12 Premier Division clubs, customize formations and player roles on the pitch, save multiple tactics, and manage multiple career slots locally.

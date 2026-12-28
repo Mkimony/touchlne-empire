@@ -1,12 +1,13 @@
 @import "tailwindcss";
 
 @theme {
-  --color-canvas: #0E1A16;
-  --color-surface: #162922;
-  --color-surface-elevated: #1F382E;
-  --color-hairline: #2A4A3D;
-  --color-emerald-accent: #22C55E;
-  --color-gold-accent: #F5B942;
+  --color-canvas: #11161A;
+  --color-sidebar: #151B20;
+  --color-surface: #181F25;
+  --color-surface-elevated: #1F272F;
+  --color-hairline: #2A343D;
+  --color-emerald-accent: #2EA043;
+  --color-gold-accent: #D29922;
   --font-display: "Barlow Condensed", system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
@@ -27,22 +28,15 @@
   }
 
   html, body {
-    background-color: #0E1A16;
-    background-image:
-      radial-gradient(ellipse 90% 48% at 50% -10%, rgba(34, 197, 94, 0.14), transparent 68%),
-      radial-gradient(ellipse 65% 40% at 100% 100%, rgba(245, 185, 66, 0.06), transparent 65%),
-      linear-gradient(180deg, #0E1A16 0%, #0C1713 100%);
-    background-attachment: fixed;
-    color: #ECF4F0;
+    background-color: #11161A;
+    color: #E6ECF1;
     font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
   }
 
   button:not(:disabled) {
-    transition-property: color, background-color, border-color, transform, box-shadow, opacity;
-    transition-duration: 140ms;
-  }
-  button:active:not(:disabled) {
-    transform: scale(0.98);
+    transition-property: color, background-color, border-color, opacity;
+    transition-duration: 120ms;
   }
 
   .tabular-nums {
@@ -50,7 +44,7 @@
   }
 
   input[type="range"] {
-    accent-color: #22C55E;
+    accent-color: #2EA043;
   }
 
   ::-webkit-scrollbar {
@@ -58,13 +52,13 @@
     height: 8px;
   }
   ::-webkit-scrollbar-track {
-    background: #0E1A16;
+    background: #11161A;
   }
   ::-webkit-scrollbar-thumb {
-    background: #2A4A3D;
-    border-radius: 999px;
+    background: #2E3943;
+    border-radius: 2px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #3F6A58;
+    background: #404E5B;
   }
 }
